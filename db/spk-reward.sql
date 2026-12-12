@@ -1,0 +1,245 @@
+-- =====================================================================
+-- SPK PENERIMA REWARD BONUS - Pabrik Plastik "Sukses Mandiri"
+-- DATABASE BARU (dibangun dari nol)
+--
+-- Perubahan utama dari database lama (lihat db/legacy/old-saw-schema-1.sql):
+-- 1. Semua tabel inti diganti nama dari prefix "saw_" (sisa metode lama)
+--    menjadi "topsis_" karena metode yang benar-benar dipakai sistem ini
+--    adalah TOPSIS (lihat topsis.php, execute-rangking.php, laporan.php).
+-- 2. Kolom hasil perhitungan (dulu nyempil di tabel alternatif: nilai_utility,
+--    hasil_alternatif, ket_alternatif) dipisah ke tabel hasil tersendiri per
+--    metode: topsis_hasil & saw_hasil. Tabel master jadi bersih, dan setiap
+--    metode punya "rumah" tabelnya sendiri -> gampang dibandingkan / dipakai
+--    ulang, dan konsisten dengan instruksi "nama tabel disesuaikan dengan
+--    metode yang digunakan".
+-- 3. Tabel admin diperbaiki: kolom hak_akses yang dipakai login.php/operator.php
+--    tapi HILANG di database lama, sekarang ditambahkan (ini bug nyata di
+--    proyek lama yang bikin login gagal jika dicoba apa adanya).
+-- 4. INOVASI #1 - metode pembanding: tabel saw_hasil untuk metode SAW
+--    (Simple Additive Weighting) yang dihitung dari data mentah yang sama,
+--    supaya hasil TOPSIS bisa diuji konsistensinya lewat menu Perbandingan Metode.
+-- 5. INOVASI #2 - Generative AI: tabel ai_insight menyimpan narasi analisis
+--    hasil perangkingan yang dibuat otomatis oleh AI (atau template cadangan
+--    bila API key belum diisi), ditampilkan di menu Analisis AI & laporan cetak.
+-- 6. INOVASI #3 - Pembobotan hybrid Entropy: tabel topsis_bobot_entropi menyimpan
+--    bobot kriteria yang dihitung OBJEKTIF dari sebaran data penilaian (metode
+--    Entropy Shannon), digabung dengan bobot subjektif Admin, untuk mengurangi
+--    bias subjektivitas penentuan bobot (menu Pembobotan Kriteria). Analisis
+--    Sensitivitas (menu terpisah, tanpa tabel baru) menguji ketahanan hasil
+--    perangkingan terhadap perubahan bobot tersebut.
+-- =====================================================================
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+CREATE DATABASE IF NOT EXISTS `spk-reward` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+USE `spk-reward`;
+
+-- ----------------------------
+-- Tabel: topsis_admin
+-- Akun pengguna sistem (Admin & Pimpinan). Nama tetap diawali topsis_ karena
+-- dipakai lintas metode, tapi "rumah utamanya" ada di modul TOPSIS (modul inti).
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_admin`;
+CREATE TABLE `topsis_admin` (
+  `id_admin`   INT(11) NOT NULL AUTO_INCREMENT,
+  `nama_admin` VARCHAR(80) NOT NULL,
+  `username`   VARCHAR(45) NOT NULL,
+  `password`   VARCHAR(100) NOT NULL,
+  `hak_akses`  ENUM('Admin','Pimpinan') NOT NULL DEFAULT 'Pimpinan',
+  PRIMARY KEY (`id_admin`),
+  UNIQUE KEY `uq_username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Akun contoh: admin123 / pimpinan123 (silakan ganti password setelah login pertama)
+INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`) VALUES
+(1, 'Administrator Sistem', 'admin', '0192023a7bbd73250516f069df18b500', 'Admin'),
+(2, 'Pimpinan Perusahaan',  'pimpinan', '7d3207a13dc221ac13c2f3dac3011f50', 'Pimpinan');
+
+-- ----------------------------
+-- Tabel: topsis_kriteria
+-- Master kriteria penilaian beserta bobotnya (total bobot idealnya = 1).
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_kriteria`;
+CREATE TABLE `topsis_kriteria` (
+  `id_kriteria`    INT(11) NOT NULL AUTO_INCREMENT,
+  `nama_kriteria`  VARCHAR(45) NOT NULL,
+  `bobot_kriteria` DOUBLE NOT NULL,
+  PRIMARY KEY (`id_kriteria`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `topsis_kriteria` (`id_kriteria`,`nama_kriteria`,`bobot_kriteria`) VALUES
+(1, 'Kehadiran',       0.25),
+(2, 'Kualitas Kerja',  0.25),
+(3, 'Produktivitas',   0.20),
+(4, 'Kedisiplinan',    0.15),
+(5, 'Kerjasama',       0.15);
+
+-- ----------------------------
+-- Tabel: topsis_sub_kriteria
+-- Skala penilaian (1-5) untuk tiap kriteria.
+-- ----------------------------
+-- Kolom `indikator` (INOVASI) berisi rubrik/kriteria pengukuran yang konkret dan
+-- terukur untuk tiap level skor, supaya penilai di lapangan punya acuan yang
+-- jelas (bukan cuma label abstrak "Baik"/"Cukup") - lihat juga panduan.php.
+DROP TABLE IF EXISTS `topsis_sub_kriteria`;
+CREATE TABLE `topsis_sub_kriteria` (
+  `id_sub_kriteria`    INT(11) NOT NULL AUTO_INCREMENT,
+  `nama_sub_kriteria`  VARCHAR(45) NOT NULL,
+  `nilai_sub_kriteria` DOUBLE NOT NULL,
+  `id_kriteria`        INT(11) NOT NULL,
+  `indikator`          TEXT NULL,
+  PRIMARY KEY (`id_sub_kriteria`),
+  KEY `fk_subkriteria_kriteria` (`id_kriteria`),
+  CONSTRAINT `fk_subkriteria_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `topsis_sub_kriteria` (`nama_sub_kriteria`,`nilai_sub_kriteria`,`id_kriteria`,`indikator`) VALUES
+-- Kehadiran (id_kriteria=1)
+('Sangat Baik',5,1,'Tingkat kehadiran 100% dalam periode penilaian; tidak pernah terlambat maupun pulang lebih awal tanpa izin.'),
+('Baik',4,1,'Tingkat kehadiran minimal 95%; maksimal 1 kali keterlambatan dengan alasan yang wajar.'),
+('Cukup',3,1,'Tingkat kehadiran 90-94%; 2-3 kali terlambat atau izin tidak masuk kerja.'),
+('Kurang',2,1,'Tingkat kehadiran 80-89%; lebih dari 3 kali terlambat/alpa tanpa keterangan dalam sebulan.'),
+('Sangat Kurang',1,1,'Tingkat kehadiran di bawah 80%; sering tidak masuk kerja tanpa keterangan (alpa).'),
+-- Kualitas Kerja (id_kriteria=2)
+('Sangat Baik',5,2,'Hasil kerja secara konsisten sesuai atau melebihi standar mutu perusahaan; nyaris tanpa kesalahan/reject produk dan jarang memerlukan pengawasan ulang.'),
+('Baik',4,2,'Hasil kerja umumnya sesuai standar mutu; tingkat reject/kesalahan produk rendah dan jarang perlu perbaikan ulang.'),
+('Cukup',3,2,'Hasil kerja cukup memenuhi standar mutu; namun sesekali masih ditemukan reject/kesalahan yang perlu diperbaiki.'),
+('Kurang',2,2,'Hasil kerja sering di bawah standar mutu; tingkat reject/kesalahan produk cukup tinggi dan perlu pengawasan lebih ketat.'),
+('Sangat Kurang',1,2,'Hasil kerja jauh dari standar mutu; tingkat reject/kesalahan produk tinggi dan berulang meski sudah diberi arahan.'),
+-- Produktivitas (id_kriteria=3)
+('Sangat Baik',5,3,'Pencapaian target produksi/output kerja secara konsisten di atas 110% dari target harian/bulanan yang ditetapkan.'),
+('Baik',4,3,'Pencapaian target produksi/output kerja berada pada kisaran 100-110% dari target yang ditetapkan.'),
+('Cukup',3,3,'Pencapaian target produksi/output kerja berada pada kisaran 85-99% dari target yang ditetapkan.'),
+('Kurang',2,3,'Pencapaian target produksi/output kerja berada pada kisaran 70-84% dari target yang ditetapkan.'),
+('Sangat Kurang',1,3,'Pencapaian target produksi/output kerja di bawah 70% dari target yang ditetapkan.'),
+-- Kedisiplinan (id_kriteria=4)
+('Sangat Baik',5,4,'Selalu mematuhi seluruh SOP, K3 (keselamatan kerja), dan peraturan perusahaan tanpa pernah mendapat teguran.'),
+('Baik',4,4,'Umumnya patuh terhadap SOP dan peraturan perusahaan; pernah mendapat teguran lisan ringan sebanyak 1 kali.'),
+('Cukup',3,4,'Cukup patuh terhadap SOP dan peraturan perusahaan; pernah mendapat 2-3 kali teguran lisan.'),
+('Kurang',2,4,'Beberapa kali melanggar SOP/peraturan perusahaan dan pernah menerima teguran tertulis ringan dari atasan.'),
+('Sangat Kurang',1,4,'Sering melanggar SOP/peraturan perusahaan; pernah menerima Surat Peringatan (SP) tertulis dari atasan.'),
+-- Kerjasama (id_kriteria=5)
+('Sangat Baik',5,5,'Sangat aktif membantu rekan kerja, berinisiatif menyelesaikan masalah tim, dan menjadi panutan dalam kekompakan kerja tim/shift.'),
+('Baik',4,5,'Kooperatif dan mudah diajak bekerja sama dengan rekan kerja maupun lintas shift/bagian.'),
+('Cukup',3,5,'Cukup kooperatif dalam tim; namun kadang kurang responsif terhadap permintaan bantuan rekan kerja.'),
+('Kurang',2,5,'Kurang kooperatif, cenderung bekerja sendiri dan jarang membantu rekan kerja dalam tim/shift.'),
+('Sangat Kurang',1,5,'Sulit bekerja sama dengan tim; sering menimbulkan gesekan/konflik dengan rekan kerja atau shift lain.');
+
+-- ----------------------------
+-- Tabel: topsis_alternatif
+-- Master karyawan (alternatif) yang dinilai. Sengaja TIDAK berisi kolom hasil
+-- apapun -> hasil tiap metode punya tabel sendiri (lihat di bawah).
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_alternatif`;
+CREATE TABLE `topsis_alternatif` (
+  `id_alternatif`   INT(11) NOT NULL AUTO_INCREMENT,
+  `nama_alternatif` VARCHAR(45) NOT NULL,
+  PRIMARY KEY (`id_alternatif`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `topsis_alternatif` (`id_alternatif`,`nama_alternatif`) VALUES
+(1,'Andi Prasetyo'),(2,'Budi Santoso'),(3,'Citra Lestari'),(4,'Dewi Anggraini'),(5,'Eko Wijaya'),
+(6,'Fajar Nugroho'),(7,'Gita Permata'),(8,'Hendra Gunawan'),(9,'Indah Safitri'),(10,'Joko Susilo');
+
+-- ----------------------------
+-- Tabel: topsis_penilaian
+-- Nilai mentah tiap karyawan per kriteria (data input, dipakai bersama oleh
+-- SEMUA metode perangkingan - baik TOPSIS maupun SAW pembanding).
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_penilaian`;
+CREATE TABLE `topsis_penilaian` (
+  `id_alternatif`   INT(11) NOT NULL,
+  `id_kriteria`     INT(11) NOT NULL,
+  `nilai_penilaian` DOUBLE NOT NULL,
+  PRIMARY KEY (`id_alternatif`,`id_kriteria`),
+  KEY `fk_penilaian_kriteria` (`id_kriteria`),
+  CONSTRAINT `fk_penilaian_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE,
+  CONSTRAINT `fk_penilaian_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `topsis_penilaian` (`id_alternatif`,`id_kriteria`,`nilai_penilaian`) VALUES
+(1,1,5),(1,2,5),(1,3,4),(1,4,5),(1,5,5),
+(2,1,4),(2,2,4),(2,3,5),(2,4,4),(2,5,4),
+(3,1,5),(3,2,4),(3,3,4),(3,4,5),(3,5,4),
+(4,1,3),(4,2,4),(4,3,3),(4,4,4),(4,5,5),
+(5,1,4),(5,2,3),(5,3,4),(5,4,3),(5,5,3),
+(6,1,2),(6,2,3),(6,3,3),(6,4,2),(6,5,3),
+(7,1,5),(7,2,5),(7,3,5),(7,4,4),(7,5,5),
+(8,1,3),(8,2,2),(8,3,3),(8,4,3),(8,5,2),
+(9,1,4),(9,2,5),(9,3,4),(9,4,4),(9,5,4),
+(10,1,2),(10,2,2),(10,3,2),(10,4,3),(10,5,2);
+
+-- ----------------------------
+-- Tabel: topsis_hasil  (metode utama: TOPSIS)
+-- Hasil akhir perhitungan TOPSIS per karyawan. Diisi/di-update setiap kali
+-- menu "Eksekusi Perangkingan" dijalankan (lihat topsis.php::hitungTopsis()).
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_hasil`;
+CREATE TABLE `topsis_hasil` (
+  `id_alternatif`     INT(11) NOT NULL,
+  `jarak_positif`     DOUBLE NOT NULL DEFAULT 0,
+  `jarak_negatif`     DOUBLE NOT NULL DEFAULT 0,
+  `nilai_preferensi`  DOUBLE NOT NULL DEFAULT 0,
+  `peringkat`         INT(11) NOT NULL DEFAULT 0,
+  `keterangan`        VARCHAR(30) NOT NULL DEFAULT 'Belum Dinilai',
+  `diproses_pada`     DATETIME NULL,
+  PRIMARY KEY (`id_alternatif`),
+  CONSTRAINT `fk_topsishasil_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ----------------------------
+-- Tabel: saw_hasil  (metode pembanding / INOVASI: SAW)
+-- Hasil akhir perhitungan SAW (Simple Additive Weighting) per karyawan, dari
+-- data mentah yang SAMA dengan TOPSIS (topsis_penilaian) - dipakai menu
+-- "Perbandingan Metode" untuk menguji kekonsistenan rekomendasi.
+-- ----------------------------
+DROP TABLE IF EXISTS `saw_hasil`;
+CREATE TABLE `saw_hasil` (
+  `id_alternatif`  INT(11) NOT NULL,
+  `nilai_utility`  DOUBLE NOT NULL DEFAULT 0,
+  `peringkat`      INT(11) NOT NULL DEFAULT 0,
+  `keterangan`     VARCHAR(30) NOT NULL DEFAULT 'Belum Dinilai',
+  `diproses_pada`  DATETIME NULL,
+  PRIMARY KEY (`id_alternatif`),
+  CONSTRAINT `fk_sawhasil_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ----------------------------
+-- Tabel: ai_insight  (INOVASI: Generative AI)
+-- Narasi analisis hasil perangkingan yang dibuat otomatis oleh Generative AI
+-- (atau template cadangan jika API key belum dikonfigurasi). id_alternatif
+-- NULL = ringkasan umum seluruh karyawan.
+-- ----------------------------
+DROP TABLE IF EXISTS `ai_insight`;
+CREATE TABLE `ai_insight` (
+  `id_insight`    INT(11) NOT NULL AUTO_INCREMENT,
+  `metode`        VARCHAR(20) NOT NULL DEFAULT 'topsis',
+  `id_alternatif` INT(11) NULL,
+  `konten`        TEXT NOT NULL,
+  `sumber`        VARCHAR(20) NOT NULL DEFAULT 'template',
+  `dibuat_pada`   DATETIME NOT NULL,
+  PRIMARY KEY (`id_insight`),
+  KEY `fk_aiinsight_alternatif` (`id_alternatif`),
+  CONSTRAINT `fk_aiinsight_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ----------------------------
+-- Tabel: topsis_bobot_entropi  (INOVASI: pembobotan objektif metode Entropy)
+-- Snapshot hasil pembobotan Entropy terakhir, digabung dengan bobot subjektif
+-- Admin (lihat entropy.php). alpha = porsi bobot subjektif dalam penggabungan
+-- (0 = sepenuhnya objektif/Entropy, 1 = sepenuhnya subjektif/Admin).
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_bobot_entropi`;
+CREATE TABLE `topsis_bobot_entropi` (
+  `id_kriteria`     INT(11) NOT NULL,
+  `bobot_subjektif` DOUBLE NOT NULL DEFAULT 0,
+  `bobot_entropi`   DOUBLE NOT NULL DEFAULT 0,
+  `bobot_gabungan`  DOUBLE NOT NULL DEFAULT 0,
+  `alpha`           DOUBLE NOT NULL DEFAULT 0.5,
+  `dihitung_pada`   DATETIME NULL,
+  PRIMARY KEY (`id_kriteria`),
+  CONSTRAINT `fk_bobotentropi_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+SET FOREIGN_KEY_CHECKS = 1;
