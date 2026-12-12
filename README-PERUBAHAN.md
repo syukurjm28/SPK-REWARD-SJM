@@ -177,12 +177,75 @@ Tiga tempat baru yang menampilkan indikator ini:
 | `analisis-ai.php` | **Baru** - halaman analisis AI |
 | `panduan.php` | **Baru** - panduan penilaian cetak (kriteria + indikator + lembar penilaian kosong) |
 | `subkriteria.php` | Form & daftar kini menampilkan/mengelola kolom `indikator` |
+| `simulasi.php` | **Baru** - simulator what-if (murni di memori, tidak menyimpan ke DB) |
+| `fairness.php` | **Baru** - modul audit keadilan (disparate impact + korelasi Pearson) |
+| `audit-keadilan.php` | **Baru** - halaman audit keadilan |
+| `alternatif.php` | Form kini mengelola atribut opsional (jenis kelamin/masa kerja/shift) untuk audit keadilan |
 | `execute-rangking.php` | Kini menghitung TOPSIS **dan** SAW sekaligus |
 | `laporan.php` | Menyertakan narasi AI di laporan gabungan |
 | `header.php` | Menu sidebar baru: "Perbandingan Metode", "Analisis Sensitivitas", "Pembobotan Kriteria", "Analisis AI"; perbaikan `spk_av()` agar tidak bergantung ekstensi `mbstring` |
 | `index.php`, `alternatif.php`, `kriteria.php`, `subkriteria.php`, `perangkingan.php`, `operator.php`, `login.php`, `ubahpassword.php` | Disesuaikan ke nama tabel/kolom baru; pola `insert ... values('',?)` diganti `insert (kolom) values(?)` agar kompatibel dengan MySQL/MariaDB strict mode |
 
-## 8. Catatan pengujian
+## 8. Inovasi #5 - Simulasi What-If
+
+Halaman baru **`simulasi.php`** (menu "Simulasi What-If") memungkinkan coba-coba
+"bagaimana jika" tanpa menyentuh data resmi sama sekali:
+- Pilih karyawan yang sudah ada (skornya otomatis diisi dari data asli sebagai
+  titik awal), atau buat karyawan hipotetis baru dari nol.
+- Ubah skor per kriteria lewat pilihan yang sama seperti form penilaian asli
+  (lengkap dengan panduan indikator yang bisa dibuka).
+- Klik "Simulasikan" -> langsung terlihat peringkat & kategori hasilnya di
+  antara SEMUA karyawan lain (data mereka tetap pakai nilai asli), plus
+  perbandingan "peringkat resmi sekarang -> peringkat hasil simulasi".
+
+Secara teknis fitur ini 100% memakai fungsi murni `hitungTopsisData()` dari
+`topsis.php` (hasil refactor sebelumnya) dengan matriks yang disisipi nilai
+simulasi di memori - **tidak pernah ada query INSERT/UPDATE** ke tabel manapun,
+sudah diverifikasi lewat pengujian (data resmi tetap sama persis sebelum &
+sesudah simulasi dijalankan berkali-kali).
+
+Nilai tambah: mengubah SPK dari sekadar "alat keputusan Admin" menjadi juga
+**alat motivasi/pengembangan diri** - misalnya dipakai saat evaluasi kinerja
+untuk menunjukkan ke karyawan "kalau kehadiran Anda naik ke kategori Baik,
+peringkat Anda akan naik sekian posisi."
+
+## 9. Inovasi #4 - Audit Keadilan (Fairness Check)
+
+Menjawab kelemahan metodologis yang jarang dibahas di SPK pada umumnya: hasil
+keputusan bisa saja "matematis benar" tapi ternyata berkorelasi dengan atribut
+yang **bukan kriteria resmi** (jenis kelamin, shift, masa kerja).
+
+Tabel baru `topsis_atribut_sensitif` menyimpan atribut tersebut secara
+**terpisah dan opsional** - ditegaskan berkali-kali di kode & UI bahwa kolom ini
+**tidak pernah dipakai dalam perhitungan TOPSIS/SAW** (`topsis.php`/`saw.php`
+hanya membaca `topsis_penilaian`), semata untuk audit setelah hasil keluar.
+Diisi lewat menu **Karyawan** (bagian baru "Atribut untuk Audit Keadilan",
+boleh dikosongkan).
+
+Modul baru **`fairness.php`** memakai dua metrik keadilan yang sudah mapan di
+dunia nyata (bukan metrik buatan sendiri), dengan halaman tampilannya di
+**`audit-keadilan.php`** (menu "Audit Keadilan"):
+
+1. **Disparate Impact Ratio / "aturan empat-perlima"** - diadaptasi dari
+   standar regulator ketenagakerjaan AS (EEOC) untuk mendeteksi dampak tidak
+   setara (adverse impact) suatu keputusan seleksi: rasio tingkat "lolos"
+   (Sangat Layak/Layak) kelompok terendah dibanding kelompok tertinggi; rasio
+   di bawah 0,8 ditandai berpotensi bias. Dihitung untuk jenis kelamin & shift.
+2. **Korelasi Pearson** antara masa kerja dan nilai preferensi V hasil TOPSIS
+   (mendeteksi dominasi senioritas), plus **uji proxy**: korelasi masa kerja
+   dengan nilai mentah TIAP kriteria (mendeteksi kriteria yang diam-diam
+   "mewakili" senioritas, bukan murni kinerja).
+
+Halaman ini selalu menampilkan disclaimer yang jelas: alat ini **bukan bukti
+hukum** ada/tidaknya diskriminasi, hanya pemicu tinjauan lebih lanjut oleh HR -
+penting secara etis karena menyentuh data sensitif ketenagakerjaan.
+
+Data contoh yang disertakan sengaja dibuat bervariasi (bukan seragam), sehingga
+saat pertama kali dicoba, fitur ini **langsung menunjukkan temuan nyata** (ada
+kelompok yang ditandai berpotensi bias) - bagus untuk demo, bukan cuma "semua
+aman" yang kurang meyakinkan.
+
+## 10. Catatan pengujian
 
 Seluruh perubahan di atas sudah diuji dengan PHP 8.3 + MariaDB sungguhan
 (bukan hanya ditelusuri manual): impor skema, seluruh operasi CRUD, perhitungan

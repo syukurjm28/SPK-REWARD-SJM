@@ -101,6 +101,8 @@ function spk_icbtn($href, $title, $ico, $cls, $confirm = ''){
 			<?php echo spk_link('perbandingan.php', 'Perbandingan Metode', $ICO['rank']); ?>
 			<?php echo spk_link('sensitivitas.php', 'Analisis Sensitivitas', $ICO['rank']); ?>
 			<?php echo spk_link('pembobotan.php', 'Pembobotan Kriteria', $ICO['ai']); ?>
+			<?php echo spk_link('simulasi.php', 'Simulasi What-If', $ICO['play']); ?>
+			<?php echo spk_link('audit-keadilan.php', 'Audit Keadilan', $ICO['user']); ?>
 			<?php echo spk_link('analisis-ai.php', 'Analisis AI', $ICO['ai']); ?>
 			<div class="grp">Laporan</div>
 			<a target="_blank" href="panduan.php"><?php echo spk_ico($ICO['print']); ?>Panduan Penilaian</a>

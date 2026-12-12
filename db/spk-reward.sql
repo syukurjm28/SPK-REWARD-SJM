@@ -27,6 +27,13 @@
 --    bias subjektivitas penentuan bobot (menu Pembobotan Kriteria). Analisis
 --    Sensitivitas (menu terpisah, tanpa tabel baru) menguji ketahanan hasil
 --    perangkingan terhadap perubahan bobot tersebut.
+-- 7. INOVASI #4 - Audit Keadilan (fairness check): tabel topsis_atribut_sensitif
+--    menyimpan atribut yang SENGAJA TIDAK dipakai sebagai kriteria penilaian
+--    (jenis kelamin, masa kerja, shift) - field ini opsional dan hanya dipakai
+--    untuk menguji apakah hasil keputusan TOPSIS berkorelasi mencurigakan
+--    dengan atribut yang seharusnya tidak relevan (lihat menu Audit Keadilan).
+--    Simulasi What-If (menu terpisah, tanpa tabel baru, murni di memori) tidak
+--    perlu tabel karena tidak pernah menyimpan hasil simulasinya ke database.
 -- =====================================================================
 
 SET NAMES utf8mb4;
@@ -241,5 +248,34 @@ CREATE TABLE `topsis_bobot_entropi` (
   PRIMARY KEY (`id_kriteria`),
   CONSTRAINT `fk_bobotentropi_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ----------------------------
+-- Tabel: topsis_atribut_sensitif  (INOVASI: Audit Keadilan / fairness check)
+-- PENTING: kolom di tabel ini TIDAK PERNAH dipakai sebagai input perhitungan
+-- TOPSIS/SAW (lihat topsis.php, saw.php - keduanya hanya membaca topsis_penilaian).
+-- Diisi opsional oleh Admin lewat menu Karyawan, semata untuk menguji keadilan
+-- hasil keputusan di menu Audit Keadilan (fairness.php / audit-keadilan.php).
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_atribut_sensitif`;
+CREATE TABLE `topsis_atribut_sensitif` (
+  `id_alternatif`     INT(11) NOT NULL,
+  `jenis_kelamin`     ENUM('L','P') NULL,
+  `masa_kerja_tahun`  DOUBLE NULL,
+  `shift`             ENUM('Pagi','Siang','Malam') NULL,
+  PRIMARY KEY (`id_alternatif`),
+  CONSTRAINT `fk_atributsensitif_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `topsis_atribut_sensitif` (`id_alternatif`,`jenis_kelamin`,`masa_kerja_tahun`,`shift`) VALUES
+(1,'L',3.5,'Pagi'),
+(2,'L',2.0,'Siang'),
+(3,'P',4.0,'Pagi'),
+(4,'P',1.0,'Malam'),
+(5,'L',5.0,'Siang'),
+(6,'L',0.5,'Malam'),
+(7,'P',3.0,'Pagi'),
+(8,'L',1.5,'Malam'),
+(9,'P',2.5,'Siang'),
+(10,'L',0.8,'Malam');
 
 SET FOREIGN_KEY_CHECKS = 1;
