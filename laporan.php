@@ -5,6 +5,12 @@ if(!isset($_SESSION['username'])){
 	header("Location: login.php");
 	exit;
 }
+// Laporan ini berisi nama & skor SEMUA karyawan, jadi akun berhak-akses 'Karyawan'
+// (hanya boleh melihat datanya sendiri lewat profil-saya.php) tidak boleh membukanya.
+if($_SESSION['hak_akses'] == 'Karyawan'){
+	header("Location: profil-saya.php");
+	exit;
+}
 include_once "topsis.php";
 include_once "ai.php";
 

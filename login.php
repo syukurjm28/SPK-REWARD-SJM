@@ -23,7 +23,10 @@ if($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['username']) && isset($
 		$_SESSION['nama'] = $row['nama_admin'];
 		$_SESSION['username'] = $row['username'];
 		$_SESSION['hak_akses'] = $row['hak_akses'];
-		header("Location: index.php");
+		// Khusus akun berhak-akses 'Karyawan': simpan id karyawan yang terhubung, supaya
+		// profil-saya.php tahu data siapa yang boleh ditampilkan (lihat header.php).
+		$_SESSION['id_alternatif'] = $row['id_alternatif'];
+		header("Location: " . ($row['hak_akses'] == 'Karyawan' ? 'profil-saya.php' : 'index.php'));
 		exit;
 	} else {
 		$error = "Username, password, atau hak akses salah. Silakan coba lagi.";
@@ -164,6 +167,7 @@ $oldHak  = isset($_POST['hak_akses']) ? $_POST['hak_akses'] : '';
 							<option value="" disabled <?php echo $oldHak=='' ? 'selected' : ''; ?>>Pilih hak akses</option>
 							<option value="Admin" <?php echo $oldHak=='Admin' ? 'selected' : ''; ?>>Admin</option>
 							<option value="Pimpinan" <?php echo $oldHak=='Pimpinan' ? 'selected' : ''; ?>>Pimpinan</option>
+							<option value="Karyawan" <?php echo $oldHak=='Karyawan' ? 'selected' : ''; ?>>Karyawan</option>
 						</select>
 					</div>
 				</div>

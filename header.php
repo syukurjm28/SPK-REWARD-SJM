@@ -5,14 +5,26 @@ if(!isset($_SESSION['username'])){
 	header("Location: login.php");
 	exit;
 }
-$spk_cur   = basename($_SERVER['PHP_SELF']);
-$spk_admin = ($_SESSION['hak_akses'] == 'Admin');
-$spk_nama  = isset($_SESSION['nama']) ? $_SESSION['nama'] : $_SESSION['username'];
+$spk_cur      = basename($_SERVER['PHP_SELF']);
+$spk_admin    = ($_SESSION['hak_akses'] == 'Admin');
+$spk_karyawan = ($_SESSION['hak_akses'] == 'Karyawan');
+$spk_id_alt   = isset($_SESSION['id_alternatif']) ? (int)$_SESSION['id_alternatif'] : 0;
+$spk_nama     = isset($_SESSION['nama']) ? $_SESSION['nama'] : $_SESSION['username'];
+$spk_home     = $spk_karyawan ? 'profil-saya.php' : 'index.php';
+
+// INOVASI: akun berhak-akses 'Karyawan' HANYA boleh membuka halamannya sendiri (profil-saya.php)
+// dan mengubah password - dijaga daftar putih (whitelist) di server, bukan hanya disembunyikan
+// dari menu, supaya tidak bisa melihat data penilaian karyawan lain lewat mengetik URL langsung.
+$spk_karyawan_allowed = array('profil-saya.php', 'ubahpassword.php');
+if($spk_karyawan && !in_array($spk_cur, $spk_karyawan_allowed)){
+	header("Location: profil-saya.php");
+	exit;
+}
 
 // Halaman yang hanya boleh dibuka Admin (dijaga di server, bukan hanya disembunyikan dari menu)
 $spk_admin_only = array('kriteria.php','subkriteria.php','alternatif.php','perangkingan.php','execute-rangking.php','operator.php');
 if(!$spk_admin && in_array($spk_cur, $spk_admin_only)){
-	header("Location: index.php");
+	header("Location: " . $spk_home);
 	exit;
 }
 
@@ -84,11 +96,15 @@ function spk_icbtn($href, $title, $ico, $cls, $confirm = ''){
 	<div class="scrim" id="scrim"></div>
 
 	<aside class="side">
-		<a class="brand" href="index.php">
+		<a class="brand" href="<?php echo $spk_home ?>">
 			<span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l5 3V10l5 3V6h4v15"/></svg></span>
 			<span><b>Sukses Mandiri</b><small>SPK Reward Bonus-TOPSIS</small></span>
 		</a>
 		<nav>
+			<?php if($spk_karyawan){ ?>
+			<?php echo spk_link('profil-saya.php', 'Hasil Saya', $ICO['home']); ?>
+			<a target="_blank" href="panduan.php"><?php echo spk_ico($ICO['print']); ?>Panduan Penilaian</a>
+			<?php } else { ?>
 			<?php echo spk_link('index.php', 'Beranda', $ICO['home']); ?>
 			<?php if($spk_admin){ ?>
 			<div class="grp">Data penilaian</div>
@@ -114,6 +130,7 @@ function spk_icbtn($href, $title, $ico, $cls, $confirm = ''){
 				<a target="_blank" href="laporan.php?kategori=dipertimbangkan">Dipertimbangkan</a>
 				<a target="_blank" href="laporan.php?kategori=tidaklayak">Tidak Layak</a>
 			</details>
+			<?php } ?>
 		</nav>
 		<div class="me">
 			<div class="who">

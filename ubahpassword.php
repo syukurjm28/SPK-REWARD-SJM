@@ -20,7 +20,7 @@ if(isset($_POST['update'])){
 		} else { $err = 'Gagal mengubah data.'; }
 	}
 }
-spk_head('key', 'Ubah Password', 'Perbarui profil dan kata sandi akun Anda.', spk_btn('index.php', 'Kembali', 'back'));
+spk_head('key', 'Ubah Password', 'Perbarui profil dan kata sandi akun Anda.', spk_btn($spk_home, 'Kembali', 'back'));
 ?>
 <form method="post" class="fcard" autocomplete="off">
 	<?php if($err != ''){ ?><div class="alert al-r"><?php echo h($err) ?></div><?php } ?>
@@ -41,7 +41,7 @@ spk_head('key', 'Ubah Password', 'Perbarui profil dan kata sandi akun Anda.', sp
 	</div>
 	<div class="fa">
 		<button type="submit" name="update" class="btn btn-p">Simpan</button>
-		<a href="index.php" class="btn">Batal</a>
+		<a href="<?php echo $spk_home ?>" class="btn">Batal</a>
 	</div>
 </form>
 <?php

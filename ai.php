@@ -289,4 +289,148 @@ function ai_riwayatInsight($db, $limit = 10){
         LIMIT $limit
     ")->fetchAll(PDO::FETCH_ASSOC);
 }
+// =====================================================================
+// INOVASI: Transparansi personal + AI coaching ("Mengapa saya belum layak?").
+// Beda dengan ai_buatInsight() di atas (ringkasan UMUM untuk Pimpinan), fungsi-
+// fungsi berikut membuat narasi PERSONAL untuk SATU karyawan saja - dipakai
+// oleh profil-saya.php, hanya boleh diakses akun berhak-akses 'Karyawan' yang
+// terhubung ke id_alternatif itu sendiri (dijaga di header.php).
+//
+// Sengaja murni membaca data yang SUDAH tersimpan (topsis_hasil, topsis_penilaian)
+// tanpa memanggil hitungTopsis() - supaya karyawan membuka halamannya sendiri
+// TIDAK memicu penghitungan ulang/penulisan ke hasil resmi seluruh perusahaan.
+// =====================================================================
+
+// Baca hasil & skor mentah SATU karyawan, lalu urutkan kriteria dari yang paling
+// "menguntungkan untuk ditingkatkan" (bobot besar & skornya masih jauh dari 5).
+function ai_analisisPersonal($db, $idAlternatif){
+	$kriteria = $db->query("select * from topsis_kriteria order by id_kriteria")->fetchAll(PDO::FETCH_ASSOC);
+	$totalBobot = 0;
+	foreach($kriteria as $k){ $totalBobot += (float)$k['bobot_kriteria']; }
+	if($totalBobot <= 0){ $totalBobot = 1; }
+
+	$nilai = array();
+	$stmt = $db->prepare("select id_kriteria, nilai_penilaian from topsis_penilaian where id_alternatif=?");
+	$stmt->execute(array($idAlternatif));
+	foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $r){ $nilai[$r['id_kriteria']] = (float)$r['nilai_penilaian']; }
+
+	$lengkap = count($kriteria) > 0;
+	foreach($kriteria as $k){ if(!isset($nilai[$k['id_kriteria']])){ $lengkap = false; } }
+	if(!$lengkap){
+		return array('lengkap' => false, 'hasil' => null, 'total_dinilai' => 0, 'prioritas' => array());
+	}
+
+	$hasilStmt = $db->prepare("select * from topsis_hasil where id_alternatif=?");
+	$hasilStmt->execute(array($idAlternatif));
+	$hasil = $hasilStmt->fetch(PDO::FETCH_ASSOC);
+	$totalDinilai = (int)$db->query("select count(*) from topsis_hasil where peringkat > 0")->fetchColumn();
+
+	$subStmt = $db->prepare("select nama_sub_kriteria, indikator from topsis_sub_kriteria where id_kriteria=? and nilai_sub_kriteria=?");
+	$prioritas = array();
+	foreach($kriteria as $k){
+		$idk = $k['id_kriteria'];
+		$nilaiMentah = $nilai[$idk];
+		$bobotNorm = (float)$k['bobot_kriteria'] / $totalBobot;
+		$nextLabel = null; $nextIndikator = null;
+		if($nilaiMentah < 5){
+			$subStmt->execute(array($idk, $nilaiMentah + 1));
+			$next = $subStmt->fetch(PDO::FETCH_ASSOC);
+			if($next){ $nextLabel = $next['nama_sub_kriteria']; $nextIndikator = $next['indikator']; }
+		}
+		$prioritas[] = array(
+			'id_kriteria' => $idk,
+			'nama_kriteria' => $k['nama_kriteria'],
+			'bobot' => $bobotNorm,
+			'nilai_mentah' => $nilaiMentah,
+			'gap' => (5 - $nilaiMentah) * $bobotNorm,
+			'next_label' => $nextLabel,
+			'next_indikator' => $nextIndikator
+		);
+	}
+	usort($prioritas, function($a, $b){
+		if($a['gap'] == $b['gap']){ return 0; }
+		return ($a['gap'] < $b['gap']) ? 1 : -1;
+	});
+
+	return array('lengkap' => true, 'hasil' => ($hasil ?: array('peringkat'=>0,'nilai_preferensi'=>0,'keterangan'=>'Belum Dinilai')),
+		'total_dinilai' => $totalDinilai, 'prioritas' => $prioritas);
+}
+
+function ai_buatPromptPersonal($nama, $analisis){
+	$h = $analisis['hasil'];
+	$baris = array();
+	foreach($analisis['prioritas'] as $p){
+		$ket = $p['next_indikator']
+			? sprintf(" - untuk naik ke level \"%s\": %s", $p['next_label'], $p['next_indikator'])
+			: " (sudah pada skor maksimal)";
+		$baris[] = sprintf("- %s: skor saat ini %d/5 (bobot kriteria %.0f%%)%s", $p['nama_kriteria'], $p['nilai_mentah'], $p['bobot'] * 100, $ket);
+	}
+	return "Kamu adalah AI coach HR yang suportif dan membangun untuk karyawan Pabrik Plastik \"Sukses Mandiri\". ".
+		"Karyawan bernama $nama. Hasil penilaian TOPSIS periode ini: peringkat #{$h['peringkat']} dari {$analisis['total_dinilai']} karyawan, ".
+		"nilai preferensi ".round((float)$h['nilai_preferensi'], 4).", kategori \"{$h['keterangan']}\".\n\n".
+		"Rincian skor per kriteria (sudah diurutkan dari yang paling berpengaruh untuk ditingkatkan):\n".implode("\n", $baris)."\n\n".
+		"Tuliskan penjelasan personal untuk karyawan ini langsung ke yang bersangkutan (4-6 kalimat, Bahasa Indonesia, nada hangat ".
+		"dan memotivasi, BUKAN menghakimi, JANGAN menyebut nama karyawan lain): (1) ringkas posisi mereka saat ini secara jujur ".
+		"namun suportif, (2) sebutkan 1-2 kriteria paling prioritas untuk ditingkatkan dan alasannya, (3) langkah konkret memakai ".
+		"indikator yang diberikan untuk naik ke level berikutnya, (4) kalimat penutup yang memotivasi. Jangan pakai format markdown.";
+}
+
+// Narasi cadangan berbasis aturan untuk versi personal - tidak butuh internet/API.
+function ai_narasiPersonalTemplate($nama, $analisis){
+	if(!$analisis['lengkap']){
+		return "Halo $nama, penilaian Anda untuk periode ini belum lengkap. Silakan hubungi Admin/HR untuk melengkapi data penilaian terlebih dahulu.";
+	}
+	$h = $analisis['hasil'];
+	$top = $analisis['prioritas'][0];
+	$kalimat = array();
+	$kalimat[] = sprintf("Halo %s, saat ini Anda berada di peringkat #%d dari %d karyawan dengan nilai preferensi %.4f, masuk kategori \"%s\".",
+		$nama, $h['peringkat'], $analisis['total_dinilai'], (float)$h['nilai_preferensi'], strtolower($h['keterangan']));
+	if($top['gap'] > 0){
+		$kalimat[] = sprintf("Kriteria yang paling berpengaruh untuk Anda tingkatkan saat ini adalah %s, karena bobotnya cukup besar (%.0f%%) dan skor Anda di situ masih %d dari 5.",
+			$top['nama_kriteria'], $top['bobot'] * 100, $top['nilai_mentah']);
+		if($top['next_indikator']){
+			$kalimat[] = sprintf("Untuk naik ke level \"%s\" pada kriteria tersebut, acuannya adalah: %s", $top['next_label'], $top['next_indikator']);
+		}
+	} else {
+		$kalimat[] = "Skor Anda pada seluruh kriteria sudah maksimal - pertahankan performa yang sangat baik ini.";
+	}
+	$kalimat[] = "Teruslah berusaha dan konsisten - setiap perbaikan kecil akan berdampak positif pada penilaian Anda ke depannya.";
+	return implode(' ', $kalimat);
+}
+
+// Fungsi utama personal: hasilkan narasi + simpan ke ai_insight dengan id_alternatif terisi.
+function ai_buatInsightPersonal($db, $idAlternatif){
+	$namaStmt = $db->prepare("select nama_alternatif from topsis_alternatif where id_alternatif=?");
+	$namaStmt->execute(array($idAlternatif));
+	$nama = $namaStmt->fetchColumn();
+	if($nama === false){ $nama = 'Karyawan'; }
+
+	$analisis = ai_analisisPersonal($db, $idAlternatif);
+	$sumber = 'template'; $konten = '';
+
+	if($analisis['lengkap'] && AI_API_KEY !== ''){
+		try {
+			$prompt = ai_buatPromptPersonal($nama, $analisis);
+			$konten = (AI_PROVIDER === 'openai') ? ai_panggilOpenAI($prompt) : ai_panggilAnthropic($prompt);
+			$sumber = 'ai';
+		} catch (Exception $e) {
+			$konten = '';
+		}
+	}
+	if($konten === ''){
+		$konten = ai_narasiPersonalTemplate($nama, $analisis);
+		$sumber = 'template';
+	}
+
+	$ins = $db->prepare("insert into ai_insight (metode, id_alternatif, konten, sumber, dibuat_pada) values ('topsis-personal', ?, ?, ?, now())");
+	$ins->execute(array($idAlternatif, $konten, $sumber));
+
+	return array('konten' => $konten, 'sumber' => $sumber, 'analisis' => $analisis);
+}
+
+function ai_insightPersonalTerakhir($db, $idAlternatif){
+	$s = $db->prepare("select * from ai_insight where id_alternatif=? and metode='topsis-personal' order by dibuat_pada desc limit 1");
+	$s->execute(array($idAlternatif));
+	return $s->fetch(PDO::FETCH_ASSOC);
+}
 ?>

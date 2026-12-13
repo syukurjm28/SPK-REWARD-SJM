@@ -181,6 +181,13 @@ Tiga tempat baru yang menampilkan indikator ini:
 | `fairness.php` | **Baru** - modul audit keadilan (disparate impact + korelasi Pearson) |
 | `audit-keadilan.php` | **Baru** - halaman audit keadilan |
 | `alternatif.php` | Form kini mengelola atribut opsional (jenis kelamin/masa kerja/shift) untuk audit keadilan |
+| `profil-saya.php` | **Baru** - halaman "Hasil Saya" khusus akun Karyawan |
+| `ai.php` | Ditambah jalur personal (`ai_analisisPersonal`, `ai_buatInsightPersonal`, dll), terpisah dari narasi umum |
+| `header.php` | Peran baru 'Karyawan' dengan whitelist akses ketat + menu khusus |
+| `login.php` | Opsi hak akses 'Karyawan' + simpan `id_alternatif` ke sesi |
+| `operator.php` | Bisa membuat/mengelola akun Karyawan + tautan ke data karyawan |
+| `laporan.php` | Ditambah penolakan eksplisit untuk akun Karyawan (data seluruh karyawan) |
+| `ubahpassword.php` | Tombol kembali mengikuti `$spk_home` (beda untuk Karyawan vs Admin/Pimpinan) |
 | `execute-rangking.php` | Kini menghitung TOPSIS **dan** SAW sekaligus |
 | `laporan.php` | Menyertakan narasi AI di laporan gabungan |
 | `header.php` | Menu sidebar baru: "Perbandingan Metode", "Analisis Sensitivitas", "Pembobotan Kriteria", "Analisis AI"; perbaikan `spk_av()` agar tidak bergantung ekstensi `mbstring` |
@@ -245,14 +252,74 @@ saat pertama kali dicoba, fitur ini **langsung menunjukkan temuan nyata** (ada
 kelompok yang ditandai berpotensi bias) - bagus untuk demo, bukan cuma "semua
 aman" yang kurang meyakinkan.
 
-## 10. Catatan pengujian
+## 10. Inovasi #2 - Transparansi Personal + AI Coaching
+
+Fitur paling kompleks dari semua inovasi: **peran login baru "Karyawan"** yang
+HANYA bisa melihat hasil penilaiannya sendiri, plus penjelasan personal dari AI
+tentang kriteria mana yang perlu ditingkatkan. Ini mengubah SPK dari alat satu
+arah (Admin/Pimpinan menilai) menjadi dua arah (karyawan juga bisa memahami dan
+menindaklanjuti hasil penilaiannya) - sudut pandang *explainable HR analytics*
+yang jarang dibahas di SPK pada umumnya.
+
+**Perubahan skema:** `topsis_admin.hak_akses` ditambah nilai `'Karyawan'`, dan
+kolom baru `id_alternatif` menghubungkan satu akun ke SATU baris karyawan
+(NULL untuk akun Admin/Pimpinan). Akun contoh: `andi` / `karyawan123`,
+terhubung ke karyawan "Andi Prasetyo".
+
+**Keamanan - diuji paling ketat dari semua fitur** karena menyangkut data personal:
+- `header.php` punya **whitelist** (bukan blacklist) khusus akun Karyawan: HANYA
+  `profil-saya.php` dan `ubahpassword.php` yang boleh dibuka; URL lain apapun
+  diarahkan paksa ke `profil-saya.php` di level server (bukan hanya disembunyikan
+  dari menu).
+- `laporan.php` dan semua halaman lain yang menampilkan data SELURUH karyawan
+  (sebelumnya bisa diakses semua yang login) sekarang eksplisit menolak akun
+  Karyawan - ditemukan lewat pengujian bahwa halaman yang tidak memakai
+  `header.php` (seperti `laporan.php`) butuh pengecekan tersendiri, sudah diperbaiki.
+- `panduan.php` sengaja tetap dibuka untuk Karyawan - isinya cuma rubrik kriteria
+  (tanpa nama/skor siapapun), jadi transparan dan aman.
+- `profil-saya.php` sendiri punya pengecekan berlapis (defense-in-depth): kalau
+  diakses akun yang bukan Karyawan atau belum terhubung ke karyawan manapun,
+  menampilkan pesan yang jelas lalu berhenti, tidak pernah membocorkan data.
+- Sudah diuji: akun Karyawan dicoba membuka LinkedIn semua 14 halaman admin/analisis
+  lain satu per satu, dan semuanya berhasil diblokir.
+
+**`profil-saya.php`** (halaman utama, menu "Hasil Saya" untuk akun Karyawan)
+menampilkan: peringkat & nilai preferensi V milik sendiri, status kelayakan,
+posisi relatif (top X%), tabel skor per kriteria lengkap dengan indikator untuk
+naik satu level, daftar "Prioritas Perbaikan" (kriteria yang paling berpengaruh
+untuk ditingkatkan, diurutkan dari bobot kriteria dikali kekurangan skornya),
+dan tombol "Buat Penjelasan Saya" yang memanggil AI untuk narasi personal.
+
+**`ai.php`** ditambah jalur personal yang terpisah dari narasi umum untuk
+Pimpinan: `ai_analisisPersonal()` (baca saja, TIDAK memicu hitung ulang TOPSIS
+seluruh perusahaan - supaya karyawan membuka halamannya sendiri tidak berdampak
+ke data resmi), `ai_buatInsightPersonal()` (memanggil AI atau fallback template,
+disimpan ke `ai_insight` dengan `id_alternatif` terisi dan `metode='topsis-personal'`
+supaya tidak tercampur dengan narasi umum). Prompt AI secara eksplisit diminta
+tidak menyebut nama karyawan lain, menjaga privasi.
+
+**`operator.php`** diperluas: Admin bisa membuat akun Karyawan dan memilih
+karyawan mana yang dihubungkan lewat dropdown (otomatis muncul/sembunyi sesuai
+hak akses yang dipilih). Mengubah hak akses akun dari Karyawan ke peran lain
+otomatis melepas tautannya (sudah diuji).
+
+## 11. Catatan pengujian
 
 Seluruh perubahan di atas sudah diuji dengan PHP 8.3 + MariaDB sungguhan
 (bukan hanya ditelusuri manual): impor skema, seluruh operasi CRUD, perhitungan
 `hitungTopsis()`/`hitungSAW()`/`hitungDanSimpanEntropi()`/analisis sensitivitas,
-pembuatan analisis AI (jalur template), serta render semua halaman untuk peran
-Admin maupun Pimpinan - semuanya berjalan tanpa error. Dari proses ini juga
-ditemukan & diperbaiki 3 bug nyata peninggalan proyek lama (lihat bagian 1).
+pembuatan analisis AI (jalur template & personal), simulasi what-if (dipastikan
+tidak menulis ke DB), audit keadilan, serta render semua halaman untuk peran
+Admin, Pimpinan, **dan Karyawan** - semuanya berjalan tanpa error. Dari proses
+ini juga ditemukan & diperbaiki beberapa bug/celah nyata:
+1. Peninggalan proyek lama (lihat bagian 1): kolom `hak_akses` hilang, typo nama
+   database, pola insert yang gagal di MySQL strict mode.
+2. **Celah keamanan** yang ditemukan saat menambahkan peran Karyawan: `laporan.php`
+   (menampilkan data seluruh karyawan) ternyata belum ikut terlindungi whitelist
+   karena halaman itu tidak memakai `header.php` - sudah diperbaiki dan diuji
+   ulang sampai akun Karyawan terbukti diblokir dari seluruh 14 halaman yang
+   seharusnya tidak boleh diakses, dan hanya bisa membuka 3 halaman yang memang
+   diizinkan (`profil-saya.php`, `ubahpassword.php`, `panduan.php`).
 
 Yang masih perlu Anda cek sendiri di lingkungan produksi:
 - Korelasi Spearman di `perbandingan.php`/`sensitivitas.php` baru bermakna jika

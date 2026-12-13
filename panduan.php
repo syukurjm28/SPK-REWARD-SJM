@@ -5,6 +5,9 @@ if(!isset($_SESSION['username'])){
 	header("Location: login.php");
 	exit;
 }
+// Catatan: halaman ini SENGAJA tetap bisa dibuka akun berhak-akses 'Karyawan' juga -
+// isinya hanya rubrik kriteria/indikator penilaian (tanpa nama atau skor karyawan
+// manapun), jadi transparan dan aman diketahui semua pihak, beda dengan laporan.php.
 function lh($s){ return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
 $kriteria = $db->query("select * from topsis_kriteria order by id_kriteria")->fetchAll(PDO::FETCH_ASSOC);
