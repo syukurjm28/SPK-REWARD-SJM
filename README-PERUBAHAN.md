@@ -44,8 +44,13 @@ Akun contoh setelah impor:
 |---|---|---|
 | `admin` | `admin123` | Admin |
 | `pimpinan` | `pimpinan123` | Pimpinan |
+| `andi` | `karyawan123` | Karyawan (terhubung ke "Andi Prasetyo") |
 
 **Segera ganti password ini lewat menu "Ubah Password" setelah login pertama kali.**
+Kata sandi disimpan sebagai hash bcrypt (`password_hash`), bukan MD5.
+
+**Sudah punya database dari versi lama?** Jangan impor ulang (data akan hilang); cukup jalankan
+`php tools/migrasi-skema.php` sekali (atau `db/migrasi-perbaikan.sql` di phpMyAdmin pada MariaDB).
 
 Jangan lupa perbaiki kredensial di `config.php` ($db_user/$db_pass) bila MySQL Anda
 memakai user/password selain `root` tanpa password.
@@ -329,3 +334,30 @@ Yang masih perlu Anda cek sendiri di lingkungan produksi:
 - Tampilan (CSS/responsif) belum diuji visual lewat browser sungguhan dalam
   proses ini (pengujian dilakukan lewat command-line), jadi tetap cek tampilan
   di browser Anda.
+
+## Perbaikan keamanan & konsistensi (Desember 2026)
+
+Tiga masalah pada kode sebelumnya diperbaiki dan diuji (`php tools/test-perbaikan.php`, 39 uji; ditambah uji HTTP end-to-end).
+
+1. **Skema database tidak sinkron dengan kode** (akar dari warning `id_alternatif` di `login.php`).
+   Dump SQL tidak memuat kolom `topsis_admin.id_alternatif` maupun nilai `Karyawan` pada `hak_akses`, padahal kode
+   sudah memakainya. Pada database hasil impor dump lama: login memberi PHP Warning, **halaman Operator fatal error**, dan
+   **membuat akun Karyawan fatal error**. Kini `db/spk-reward.sql` sudah benar (termasuk akun contoh `andi`), dan database lama
+   dimigrasi dengan `php tools/migrasi-skema.php` (idempoten, jalan di MySQL & MariaDB). `login.php` juga memakai `isset()`
+   sebagai pengaman.
+2. **Bobot Entropy menimpa bobot subjektif asli (drift).** Sebelumnya "Terapkan Bobot Gabungan" menimpa `bobot_kriteria`,
+   lalu perhitungan Entropy berikutnya membaca kolom yang sama sebagai "bobot subjektif". Diuji pada kode lama: setelah
+   enam kali hitung+terapkan, bobot Kerjasama merayap 0,15 -> 0,23 dan Produktivitas 0,20 -> 0,15. Kini bobot resmi sebelum
+   penerapan disimpan (`topsis_bobot_entropi.bobot_awal`), perhitungan ulang selalu memakai bobot awal itu (hasil stabil), dan ada
+   tombol **Pulihkan Bobot Awal** yang mengembalikan bobot persis seperti semula. Entropy dan Fair-TOPSIS boleh bertumpuk
+   (Entropy lalu Fair) dan dilepas berurutan terbalik; sistem menolak urutan yang akan menghilangkan bobot asli.
+3. **Kata sandi MD5 diganti `password_hash()` (bcrypt)** di `login.php`, `operator.php`, `ubahpassword.php` (pustaka `auth_lib.php`).
+   Akun lama ber-MD5 tetap bisa login dan hash-nya otomatis ditingkatkan saat login berhasil, jadi tidak perlu reset massal.
+   `php tools/cek-password-legacy.php` menampilkan akun yang belum ditingkatkan (akun yang tidak pernah login tetap menyimpan
+   MD5 sampai pemiliknya login atau Admin mereset sandinya). Login juga: memanggil `session_regenerate_id()` (anti session fixation) dan
+   menyamakan waktu respons saat username tidak ada.
+
+Belum dikerjakan (di luar cakupan perbaikan ini, tetapi layak dipertimbangkan sebelum dipakai dengan data riil): pembatasan
+percobaan login (anti brute force), flag cookie sesi `HttpOnly`/`SameSite`, token CSRF pada formulir selain halaman bobot
+(Operator, Kriteria, dst.), dan meminta sandi lama pada `ubahpassword.php`.
+

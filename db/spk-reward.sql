@@ -49,19 +49,22 @@ USE `spk-reward`;
 -- ----------------------------
 DROP TABLE IF EXISTS `topsis_admin`;
 CREATE TABLE `topsis_admin` (
-  `id_admin`   INT(11) NOT NULL AUTO_INCREMENT,
-  `nama_admin` VARCHAR(80) NOT NULL,
-  `username`   VARCHAR(45) NOT NULL,
-  `password`   VARCHAR(100) NOT NULL,
-  `hak_akses`  ENUM('Admin','Pimpinan') NOT NULL DEFAULT 'Pimpinan',
+  `id_admin`      INT(11) NOT NULL AUTO_INCREMENT,
+  `nama_admin`    VARCHAR(80) NOT NULL,
+  `username`      VARCHAR(45) NOT NULL,
+  `password`      VARCHAR(255) NOT NULL,   -- hash bcrypt (password_hash); akun lama ber-MD5 otomatis ditingkatkan saat login
+  `hak_akses`     ENUM('Admin','Pimpinan','Karyawan') NOT NULL DEFAULT 'Pimpinan',
+  `id_alternatif` INT(11) NULL,            -- hanya untuk akun Karyawan: karyawan yang terhubung (lihat profil-saya.php)
   PRIMARY KEY (`id_admin`),
-  UNIQUE KEY `uq_username` (`username`)
+  UNIQUE KEY `uq_username` (`username`),
+  KEY `fk_admin_alternatif` (`id_alternatif`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Akun contoh: admin123 / pimpinan123 (silakan ganti password setelah login pertama)
-INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`) VALUES
-(1, 'Administrator Sistem', 'admin', '0192023a7bbd73250516f069df18b500', 'Admin'),
-(2, 'Pimpinan Perusahaan',  'pimpinan', '7d3207a13dc221ac13c2f3dac3011f50', 'Pimpinan');
+-- Akun contoh: admin123 / pimpinan123 / karyawan123 (silakan ganti password setelah login pertama).
+-- Foreign key akun -> karyawan ditambahkan di bawah, setelah tabel topsis_alternatif dibuat.
+INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`,`id_alternatif`) VALUES
+(1, 'Administrator Sistem', 'admin',    '$2y$10$nu1ZMUOXe24j19GynskrSOXBS8SAIJFYuQYvgP2PeQoc/Bc78wxni', 'Admin', NULL),
+(2, 'Pimpinan Perusahaan',  'pimpinan', '$2y$10$uW0ZmjrUbyilEHADGRA1aeYC7ivLYI4RqSoCvPxA8uKOek636D5D.', 'Pimpinan', NULL);
 
 -- ----------------------------
 -- Tabel: topsis_kriteria
@@ -148,6 +151,12 @@ CREATE TABLE `topsis_alternatif` (
 INSERT INTO `topsis_alternatif` (`id_alternatif`,`nama_alternatif`) VALUES
 (1,'Andi Prasetyo'),(2,'Budi Santoso'),(3,'Citra Lestari'),(4,'Dewi Anggraini'),(5,'Eko Wijaya'),
 (6,'Fajar Nugroho'),(7,'Gita Permata'),(8,'Hendra Gunawan'),(9,'Indah Safitri'),(10,'Joko Susilo');
+
+-- Tautan akun -> karyawan + akun contoh Karyawan (andi / karyawan123, terhubung ke "Andi Prasetyo")
+ALTER TABLE `topsis_admin`
+  ADD CONSTRAINT `fk_admin_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE SET NULL;
+INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`,`id_alternatif`) VALUES
+(3, 'Andi Prasetyo', 'andi', '$2y$10$0EtjLRw4Td20fRkSEYACEuvbwv.zkhIjZgOT9crQIzVaHmx6IvB1W', 'Karyawan', 1);
 
 -- ----------------------------
 -- Tabel: topsis_penilaian
@@ -245,6 +254,8 @@ CREATE TABLE `topsis_bobot_entropi` (
   `bobot_gabungan`  DOUBLE NOT NULL DEFAULT 0,
   `alpha`           DOUBLE NOT NULL DEFAULT 0.5,
   `dihitung_pada`   DATETIME NULL,
+  `bobot_awal`      DOUBLE NULL,                         -- bobot resmi SEBELUM bobot gabungan diterapkan (untuk dipulihkan)
+  `diterapkan`      TINYINT(1) NOT NULL DEFAULT 0,       -- 1 = bobot gabungan sedang dipakai sebagai bobot resmi
   PRIMARY KEY (`id_kriteria`),
   CONSTRAINT `fk_bobotentropi_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -277,5 +288,23 @@ INSERT INTO `topsis_atribut_sensitif` (`id_alternatif`,`jenis_kelamin`,`masa_ker
 (8,'L',1.5,'Malam'),
 (9,'P',2.5,'Siang'),
 (10,'L',0.8,'Malam');
+
+-- ----------------------------
+-- Tabel: topsis_bobot_adil  (INOVASI #6: Fair-TOPSIS - mitigasi bias lewat bobot)
+-- Snapshot bobot "adil" hasil modul Fair-TOPSIS (fair-topsis.php). bobot_awal menyimpan
+-- bobot resmi SEBELUM diterapkan, sehingga bobot subjektif asli selalu bisa dipulihkan.
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_bobot_adil`;
+CREATE TABLE `topsis_bobot_adil` (
+  `id_kriteria`   INT(11) NOT NULL,
+  `bobot_awal`    DOUBLE NOT NULL,
+  `bobot_adil`    DOUBLE NOT NULL,
+  `metode`        VARCHAR(20) NOT NULL DEFAULT 'proxy',
+  `parameter`     TEXT NULL,
+  `diterapkan`    TINYINT(1) NOT NULL DEFAULT 0,
+  `dihitung_pada` DATETIME NULL,
+  PRIMARY KEY (`id_kriteria`),
+  CONSTRAINT `fk_bobotadil_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 SET FOREIGN_KEY_CHECKS = 1;

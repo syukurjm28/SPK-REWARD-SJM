@@ -1,5 +1,6 @@
 <?php
 include "config.php";
+include_once "auth_lib.php";
 session_start();
 if(!isset($_SESSION['username'])){
 	header("Location: login.php");
@@ -119,6 +120,8 @@ function spk_icbtn($href, $title, $ico, $cls, $confirm = ''){
 			<?php echo spk_link('pembobotan.php', 'Pembobotan Kriteria', $ICO['ai']); ?>
 			<?php echo spk_link('simulasi.php', 'Simulasi What-If', $ICO['play']); ?>
 			<?php echo spk_link('audit-keadilan.php', 'Audit Keadilan', $ICO['user']); ?>
+			<?php echo spk_link('fair-topsis.php', 'Fair-TOPSIS', $ICO['user']); ?>
+			<?php echo spk_link('benchmark-fair.php', 'Benchmark Fair', $ICO['rank']); ?>
 			<?php echo spk_link('analisis-ai.php', 'Analisis AI', $ICO['ai']); ?>
 			<div class="grp">Laporan</div>
 			<a target="_blank" href="panduan.php"><?php echo spk_ico($ICO['print']); ?>Panduan Penilaian</a>
