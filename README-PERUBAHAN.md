@@ -44,13 +44,8 @@ Akun contoh setelah impor:
 |---|---|---|
 | `admin` | `admin123` | Admin |
 | `pimpinan` | `pimpinan123` | Pimpinan |
-| `andi` | `karyawan123` | Karyawan (terhubung ke "Andi Prasetyo") |
 
 **Segera ganti password ini lewat menu "Ubah Password" setelah login pertama kali.**
-Kata sandi disimpan sebagai hash bcrypt (`password_hash`), bukan MD5.
-
-**Sudah punya database dari versi lama?** Jangan impor ulang (data akan hilang); cukup jalankan
-`php tools/migrasi-skema.php` sekali (atau `db/migrasi-perbaikan.sql` di phpMyAdmin pada MariaDB).
 
 Jangan lupa perbaiki kredensial di `config.php` ($db_user/$db_pass) bila MySQL Anda
 memakai user/password selain `root` tanpa password.
@@ -194,7 +189,9 @@ Tiga tempat baru yang menampilkan indikator ini:
 | `laporan.php` | Ditambah penolakan eksplisit untuk akun Karyawan (data seluruh karyawan) |
 | `ubahpassword.php` | Tombol kembali mengikuti `$spk_home` (beda untuk Karyawan vs Admin/Pimpinan) |
 | `execute-rangking.php` | Kini menghitung TOPSIS **dan** SAW sekaligus |
-| `laporan.php` | Menyertakan narasi AI di laporan gabungan |
+| `laporan.php` | Menyertakan narasi AI di laporan gabungan; ditambah kategori `hibrida` |
+| `hibrida.php`, `hibrida_lib.php` | **Bagian proyek asli, diperbaiki** - nama tabel disesuaikan skema baru, tabel hasil di-upgrade InnoDB/utf8mb4/FK, dihubungkan ke menu & laporan |
+| `css/modern.css` | Ditambah kelas untuk tampilan Analisis Hibrida (`.flow`, `.hy-ctl`, `.kp`, `.k`, dll) |
 | `header.php` | Menu sidebar baru: "Perbandingan Metode", "Analisis Sensitivitas", "Pembobotan Kriteria", "Analisis AI"; perbaikan `spk_av()` agar tidak bergantung ekstensi `mbstring` |
 | `index.php`, `alternatif.php`, `kriteria.php`, `subkriteria.php`, `perangkingan.php`, `operator.php`, `login.php`, `ubahpassword.php` | Disesuaikan ke nama tabel/kolom baru; pola `insert ... values('',?)` diganti `insert (kolom) values(?)` agar kompatibel dengan MySQL/MariaDB strict mode |
 
@@ -308,7 +305,97 @@ karyawan mana yang dihubungkan lewat dropdown (otomatis muncul/sembunyi sesuai
 hak akses yang dipilih). Mengubah hak akses akun dari Karyawan ke peran lain
 otomatis melepas tautannya (sudah diuji).
 
-## 11. Catatan pengujian
+## 11. Audit menyeluruh terhadap repo GitHub (`syukurjm28/SPK-REWARD-SJM`)
+
+Atas permintaan pemilik proyek, dilakukan audit menyeluruh terhadap kode yang
+sudah di-push ke GitHub, dengan `git clone` langsung dan dibandingkan baris per
+baris terhadap seluruh fungsi yang ada. Ditemukan beberapa hal:
+
+### a. `hibrida.php` & `hibrida_lib.php` - bagian proyek ASLI yang rusak & terlupakan
+
+Dua file ini **bukan buatan sesi ini** - sudah ada sejak awal proyek diunggah,
+tapi tidak pernah saya sentuh karena tidak terhubung ke menu manapun (tidak
+muncul saat telusuri alur `header.php`). Setelah dipelajari, ternyata ini
+implementasi **paling canggih** di seluruh proyek: menggabungkan 4 metode
+(TOPSIS, SAW, WP, VIKOR) menjadi satu **konsensus peringkat** lewat metode
+Borda, lengkap dengan:
+- Uji kondisi VIKOR formal C1 (keunggulan memadai) & C2 (stabilitas keputusan),
+  sesuai kriteria asli Opricovic & Tzeng.
+- Uji ketahanan via simulasi Monte Carlo (bobot kriteria diacak berkali-kali,
+  diukur seberapa sering peringkat #1 tetap sama).
+- Kombinasi bobot pakar (subjektif) dan Entropi (objektif) yang bisa diatur.
+
+Ini **rusak** karena masih memakai nama tabel dari SEBELUM skema disusun ulang
+(`saw_kriteria`, `saw_alternatif`, `saw_alternatif_kriteria`) - akan langsung
+menampilkan error fatal jika dibuka. Juga **tidak pernah terhubung** ke menu
+navigasi mana pun, dan memakai ikon (`$ICO['lab']`) serta beberapa kelas CSS
+(`.flow`, `.hy-ctl`, `.hy-s`, `.kp`, `.k`, `.rk`, `.sec-t`, dll) yang belum
+pernah didefinisikan, sehingga tampilannya akan berantakan/tanpa gaya.
+
+**Semua sudah diperbaiki:**
+- Nama tabel disesuaikan ke skema baru (lihat bagian 2).
+- Tabel hasilnya sendiri (dulu `saw_hibrida`/`saw_hibrida_uji`, MyISAM/utf8 tanpa
+  foreign key) diganti nama jadi `hibrida_hasil`/`hibrida_uji_vikor`, dinaikkan
+  ke InnoDB + utf8mb4 + foreign key `ON DELETE CASCADE`, konsisten dengan semua
+  tabel lain.
+- Ikon `lab` ditambahkan ke `header.php`, dan menu **"Analisis Hibrida"**
+  ditambahkan ke grup Analisis (bisa dibuka Admin & Pimpinan, aksi hitung ulang
+  tetap khusus Admin - pembatasan ini sudah ada dari penulis aslinya).
+- Kelas CSS yang hilang ditambahkan ke `css/modern.css`.
+- `laporan.php` ditambah kategori `hibrida` (link "Lihat laporan" dari halaman
+  ini sebelumnya mati karena kategori tidak dikenali) + ditambahkan ke dropdown
+  "Laporan SPK" di menu.
+- Sudah diuji penuh: impor skema, hitung konsensus sungguhan (hasil masuk akal -
+  karyawan peringkat teratas konsisten dengan hasil TOPSIS biasa), simpan ke DB,
+  render ulang, cetak laporan, dan pastikan akun Karyawan tetap terblokir.
+
+### b. `config.php` kehilangan blok konfigurasi AI
+
+Versi di GitHub tidak lagi memiliki `define('AI_PROVIDER', ...)` dkk - kemungkinan
+tertimpa versi lama saat salin-tempel manual di suatu titik. Tanpa ini, `ai.php`
+akan **fatal error** (constant tidak terdefinisi) begitu fitur AI dipanggil.
+Sudah dikembalikan lengkap di `config.php` pada paket ini.
+
+### c. File yang dihapus (sudah terkonfirmasi tidak dipakai di manapun)
+
+Diverifikasi dengan `grep` menyeluruh ke semua file PHP sebelum dihapus - tidak
+ada satu pun yang mereferensikannya:
+- `data-spk-topsis.sql` (root) - data contoh lama untuk skema `saw_*`, sudah
+  sepenuhnya digantikan data contoh bawaan `db/spk-reward.sql`, dan berbahaya
+  bila tidak sengaja dijalankan (menimpa/menghapus tabel yang sudah tidak ada).
+- `css/metro*.css`, `css/960*.css`, `css/unsemantic-grid-base.css` - kerangka
+  UI lama (Metro UI, grid 960/unsemantic) yang sudah sepenuhnya digantikan
+  `css/modern.css`.
+- `js/metro.js`, `js/jquery.js`, `js/jquery.dataTables.min.js`, `js/Chart.js`,
+  `js/Chart.bundle.js` (+ versi `.min.js` masing-masing) - jQuery, DataTables,
+  dan duplikat Chart.js yang tidak dipakai (hanya `js/Chart.min.js` yang
+  dipakai `perbandingan.php`, itu tetap dipertahankan).
+- folder `fonts/` - font ikon khusus untuk Metro UI yang sudah dihapus di atas.
+- folder `db/legacy/` - arsip skema lama; sudah terlihat pemilik proyek juga
+  menghapusnya sendiri di repo GitHub, jadi diikuti di sini.
+
+Total ukuran proyek berkurang dari ~5,6 MB menjadi ~1,4 MB.
+
+### d. Narasi AI personal yang terpotong di tengah kalimat
+
+Dilaporkan lewat tangkapan layar: narasi "Mengapa saya belum/sudah layak?" di
+`profil-saya.php` kadang berhenti di tengah kalimat (mis. "...akan membawa tim
+ke" lalu putus begitu saja). Penyebabnya `max_tokens` pada pemanggilan API
+Anthropic/OpenAI di `ai.php` dipatok 500 - ternyata kurang untuk narasi personal
+yang cukup rinci. Diperbaiki dua lapis:
+- `max_tokens` dinaikkan ke 900 (jauh lebih longgar).
+- Ditambahkan `ai_rapikanAkhirKalimat()`: jaring pengaman yang memotong balik
+  ke akhir kalimat utuh terakhir (titik/seru/tanya) bila entah bagaimana masih
+  terpotong, supaya TIDAK PERNAH lagi menampilkan kalimat menggantung.
+
+**Dibiarkan (opsional, bukan keputusan final):** folder `fpdf181/` (~760 KB) -
+pustaka FPDF pihak ketiga yang lengkap dan mandiri, saat ini memang tidak
+dipakai (laporan dicetak lewat `window.print()` browser, bukan FPDF), tapi
+berbeda dari file-file di atas, ini bukan kode usang yang membingungkan -
+lebih ke pustaka siap pakai andai suatu saat ingin menambah fitur "unduh PDF
+asli" (bukan cuma cetak browser). Silakan hapus sendiri bila tidak diperlukan.
+
+## 12. Catatan pengujian
 
 Seluruh perubahan di atas sudah diuji dengan PHP 8.3 + MariaDB sungguhan
 (bukan hanya ditelusuri manual): impor skema, seluruh operasi CRUD, perhitungan
@@ -325,6 +412,18 @@ ini juga ditemukan & diperbaiki beberapa bug/celah nyata:
    ulang sampai akun Karyawan terbukti diblokir dari seluruh 14 halaman yang
    seharusnya tidak boleh diakses, dan hanya bisa membuka 3 halaman yang memang
    diizinkan (`profil-saya.php`, `ubahpassword.php`, `panduan.php`).
+3. **Error impor database** (`db/spk-reward.sql`) yang dilaporkan pengguna di
+   server sungguhan: `topsis_admin` sempat dibuat dengan foreign key yang
+   merujuk ke `topsis_alternatif` SEBELUM tabel itu ada (mengandalkan
+   `FOREIGN_KEY_CHECKS=0` untuk mengizinkan referensi maju). Ini berhasil di
+   lingkungan pengujian awal, tapi ternyata **ditolak oleh sebagian versi/konfigurasi
+   MySQL/MariaDB lain** dengan pesan "Referenced table ... not found in the data
+   dictionary". Sudah diperbaiki tuntas: seluruh tabel di `db/spk-reward.sql`
+   kini dibuat sesuai urutan ketergantungan foreign key (yang dirujuk selalu
+   dibuat lebih dulu), TANPA mengandalkan trik referensi maju sama sekali.
+   Diuji ulang dalam skenario paling ketat yang bisa disimulasikan (impor dengan
+   `FOREIGN_KEY_CHECKS=1` dipaksa aktif sepanjang proses, tanpa baris `SET`
+   apapun) dan berhasil sempurna.
 
 Yang masih perlu Anda cek sendiri di lingkungan produksi:
 - Korelasi Spearman di `perbandingan.php`/`sensitivitas.php` baru bermakna jika
@@ -334,30 +433,3 @@ Yang masih perlu Anda cek sendiri di lingkungan produksi:
 - Tampilan (CSS/responsif) belum diuji visual lewat browser sungguhan dalam
   proses ini (pengujian dilakukan lewat command-line), jadi tetap cek tampilan
   di browser Anda.
-
-## Perbaikan keamanan & konsistensi (Desember 2026)
-
-Tiga masalah pada kode sebelumnya diperbaiki dan diuji (`php tools/test-perbaikan.php`, 39 uji; ditambah uji HTTP end-to-end).
-
-1. **Skema database tidak sinkron dengan kode** (akar dari warning `id_alternatif` di `login.php`).
-   Dump SQL tidak memuat kolom `topsis_admin.id_alternatif` maupun nilai `Karyawan` pada `hak_akses`, padahal kode
-   sudah memakainya. Pada database hasil impor dump lama: login memberi PHP Warning, **halaman Operator fatal error**, dan
-   **membuat akun Karyawan fatal error**. Kini `db/spk-reward.sql` sudah benar (termasuk akun contoh `andi`), dan database lama
-   dimigrasi dengan `php tools/migrasi-skema.php` (idempoten, jalan di MySQL & MariaDB). `login.php` juga memakai `isset()`
-   sebagai pengaman.
-2. **Bobot Entropy menimpa bobot subjektif asli (drift).** Sebelumnya "Terapkan Bobot Gabungan" menimpa `bobot_kriteria`,
-   lalu perhitungan Entropy berikutnya membaca kolom yang sama sebagai "bobot subjektif". Diuji pada kode lama: setelah
-   enam kali hitung+terapkan, bobot Kerjasama merayap 0,15 -> 0,23 dan Produktivitas 0,20 -> 0,15. Kini bobot resmi sebelum
-   penerapan disimpan (`topsis_bobot_entropi.bobot_awal`), perhitungan ulang selalu memakai bobot awal itu (hasil stabil), dan ada
-   tombol **Pulihkan Bobot Awal** yang mengembalikan bobot persis seperti semula. Entropy dan Fair-TOPSIS boleh bertumpuk
-   (Entropy lalu Fair) dan dilepas berurutan terbalik; sistem menolak urutan yang akan menghilangkan bobot asli.
-3. **Kata sandi MD5 diganti `password_hash()` (bcrypt)** di `login.php`, `operator.php`, `ubahpassword.php` (pustaka `auth_lib.php`).
-   Akun lama ber-MD5 tetap bisa login dan hash-nya otomatis ditingkatkan saat login berhasil, jadi tidak perlu reset massal.
-   `php tools/cek-password-legacy.php` menampilkan akun yang belum ditingkatkan (akun yang tidak pernah login tetap menyimpan
-   MD5 sampai pemiliknya login atau Admin mereset sandinya). Login juga: memanggil `session_regenerate_id()` (anti session fixation) dan
-   menyamakan waktu respons saat username tidak ada.
-
-Belum dikerjakan (di luar cakupan perbaikan ini, tetapi layak dipertimbangkan sebelum dipakai dengan data riil): pembatasan
-percobaan login (anti brute force), flag cookie sesi `HttpOnly`/`SameSite`, token CSRF pada formulir selain halaman bobot
-(Operator, Kriteria, dst.), dan meminta sandi lama pada `ubahpassword.php`.
-

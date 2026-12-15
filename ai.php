@@ -82,213 +82,129 @@ function ai_narasiTemplate($ringkas, $belum){
 	return implode(' ', $kalimat);
 }
 
-function ai_panggilAnthropic($prompt){
-
-    $endpoint = AI_ENDPOINT !== ''
-        ? AI_ENDPOINT
-        : 'https://api.anthropic.com/v1/messages';
-
-  $payload = json_encode(array(
-    'model' => AI_MODEL,
-    'messages' => array(
-        array(
-            'role' => 'system',
-            'content' => 'Anda adalah analis SDM profesional.'
-        ),
-        array(
-            'role' => 'user',
-            'content' => $prompt
-        )
-    ),
-    'max_tokens' => 500
-));
-
-    $ch = curl_init($endpoint);
-
-    curl_setopt_array($ch, array(
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => $payload,
-        CURLOPT_HTTPHEADER => array(
-            'Content-Type: application/json',
-            'x-api-key: ' . AI_API_KEY,
-            'anthropic-version: 2023-06-01'
-        ),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 30
-    ));
-
-    $res = curl_exec($ch);
-    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $err = curl_error($ch);
-
-    curl_close($ch);
-
-    if($res === false){
-        throw new Exception("Koneksi Anthropic gagal: " . $err);
-    }
-
-    if($code < 200 || $code >= 300){
-        throw new Exception("Anthropic API Error {$code}: " . substr($res, 0, 500));
-    }
-
-    $data = json_decode($res, true);
-
-    if(!isset($data['content'][0]['text'])){
-        throw new Exception("Format respons Anthropic tidak dikenali.");
-    }
-
-    return trim($data['content'][0]['text']);
+// Rapikan akhir teks supaya tidak pernah menampilkan kalimat yang menggantung
+// (terpotong di tengah) - dipakai sebagai jaring pengaman tambahan di luar batas
+// max_tokens, karena panjang jawaban model tidak pernah bisa dijamin 100% pasti.
+// Jika teks sudah berakhir dengan tanda baca kalimat, dikembalikan apa adanya
+// (tidak ada perubahan); kalau tidak, dipotong ke akhir kalimat utuh terakhir.
+function ai_rapikanAkhirKalimat($teks){
+	$teks = trim((string)$teks);
+	if($teks === ''){ return $teks; }
+	if(preg_match('/[.!?]["\')]?\s*$/u', $teks)){ return $teks; }
+	$posisi = false;
+	foreach(array('.', '!', '?') as $tanda){
+		$p = strrpos($teks, $tanda);
+		if($p !== false && ($posisi === false || $p > $posisi)){ $posisi = $p; }
+	}
+	// Hanya potong kalau masih tersisa isi yang cukup berarti setelah dipotong,
+	// supaya tidak berujung memotong jadi nyaris kosong pada kasus ekstrem.
+	if($posisi !== false && $posisi > 20){
+		return substr($teks, 0, $posisi + 1);
+	}
+	return $teks;
 }
 
-function ai_panggilOpenAI($prompt){
-
-    $endpoint = AI_ENDPOINT !== ''
-        ? AI_ENDPOINT
-        : 'https://api.openai.com/v1/chat/completions';
-
-    $payload = json_encode(array(
-        'model' => AI_MODEL,
-        'messages' => array(
-            array(
-                'role' => 'user',
-                'content' => $prompt
-            )
-        ),
-        'max_tokens' => 500,
-        'temperature' => 0.7
-    ));
-
-    $ch = curl_init($endpoint);
-
-    curl_setopt_array($ch, array(
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => $payload,
-        CURLOPT_HTTPHEADER => array(
-            'Content-Type: application/json',
-            'Authorization: Bearer ' . AI_API_KEY
-        ),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 30
-    ));
-
-    $res = curl_exec($ch);
-    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $err = curl_error($ch);
-
-    curl_close($ch);
-
-    if($res === false){
-        throw new Exception("Koneksi API gagal: " . $err);
-    }
-
-    if($code < 200 || $code >= 300){
-        throw new Exception("API Error {$code}: " . substr($res, 0, 500));
-    }
-
-    $data = json_decode($res, true);
-
-    if(!isset($data['choices'][0]['message']['content'])){
-        throw new Exception("Format respons API tidak dikenali.");
-    }
-
-    return trim($data['choices'][0]['message']['content']);
+// max_tokens default dinaikkan dari 500 -> 900: pada narasi personal yang
+// merinci tiap kriteria, 500 token terbukti terlalu kecil dan memotong kalimat
+// di tengah jalan sebelum selesai. $maxTokens bisa dilewatkan per panggilan
+// bila suatu saat perlu disesuaikan lagi.
+function ai_panggilAnthropic($prompt, $maxTokens = 900){
+	$endpoint = AI_ENDPOINT !== '' ? AI_ENDPOINT : 'https://api.anthropic.com/v1/messages';
+	$payload = json_encode(array(
+		'model' => AI_MODEL,
+		'max_tokens' => $maxTokens,
+		'messages' => array(array('role' => 'user', 'content' => $prompt))
+	));
+	$ch = curl_init($endpoint);
+	curl_setopt_array($ch, array(
+		CURLOPT_POST => true,
+		CURLOPT_POSTFIELDS => $payload,
+		CURLOPT_HTTPHEADER => array(
+			'Content-Type: application/json',
+			'x-api-key: '.AI_API_KEY,
+			'anthropic-version: 2023-06-01'
+		),
+		CURLOPT_RETURNTRANSFER => true,
+		CURLOPT_TIMEOUT => 25
+	));
+	$res = curl_exec($ch);
+	$code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+	$err = curl_error($ch);
+	curl_close($ch);
+	if($res === false){ throw new Exception("Koneksi ke Anthropic API gagal: ".$err); }
+	if($code < 200 || $code >= 300){ throw new Exception("Anthropic API mengembalikan status $code: ".substr($res, 0, 300)); }
+	$data = json_decode($res, true);
+	if(!isset($data['content'][0]['text'])){ throw new Exception("Format respons Anthropic API tidak dikenali."); }
+	return ai_rapikanAkhirKalimat($data['content'][0]['text']);
 }
 
+function ai_panggilOpenAI($prompt, $maxTokens = 900){
+	$endpoint = AI_ENDPOINT !== '' ? AI_ENDPOINT : 'https://api.openai.com/v1/chat/completions';
+	$payload = json_encode(array(
+		'model' => AI_MODEL,
+		'max_tokens' => $maxTokens,
+		'messages' => array(array('role' => 'user', 'content' => $prompt))
+	));
+	$ch = curl_init($endpoint);
+	curl_setopt_array($ch, array(
+		CURLOPT_POST => true,
+		CURLOPT_POSTFIELDS => $payload,
+		CURLOPT_HTTPHEADER => array(
+			'Content-Type: application/json',
+			'Authorization: Bearer '.AI_API_KEY
+		),
+		CURLOPT_RETURNTRANSFER => true,
+		CURLOPT_TIMEOUT => 25
+	));
+	$res = curl_exec($ch);
+	$code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+	$err = curl_error($ch);
+	curl_close($ch);
+	if($res === false){ throw new Exception("Koneksi ke OpenAI API gagal: ".$err); }
+	if($code < 200 || $code >= 300){ throw new Exception("OpenAI API mengembalikan status $code: ".substr($res, 0, 300)); }
+	$data = json_decode($res, true);
+	if(!isset($data['choices'][0]['message']['content'])){ throw new Exception("Format respons OpenAI API tidak dikenali."); }
+	return ai_rapikanAkhirKalimat($data['choices'][0]['message']['content']);
+}
+
+// Fungsi utama: hasilkan narasi analisis + simpan ke tabel ai_insight.
+// $t = hasil hitungTopsis(), $s = hasil hitungSAW() (boleh null).
 function ai_buatInsight($db, $t, $s = null){
+	$ringkas = ai_ringkasanData($t, $s);
+	$sumber = 'template';
+	$konten = '';
+	$GLOBALS['ai_last_error'] = '';
 
-    $ringkas = ai_ringkasanData($t, $s);
+	if(AI_API_KEY !== ''){
+		try {
+			$prompt = ai_buatPrompt($ringkas, $t['belum']);
+			$konten = (AI_PROVIDER === 'openai') ? ai_panggilOpenAI($prompt) : ai_panggilAnthropic($prompt);
+			$sumber = 'ai';
+		} catch (Exception $e) {
+			$GLOBALS['ai_last_error'] = $e->getMessage();
+			$konten = '';
+		}
+	}
+	if($konten === ''){
+		$konten = ai_narasiTemplate($ringkas, $t['belum']);
+		$sumber = 'template';
+	}
 
-    $konten = '';
-    $sumber = 'template';
+	$ins = $db->prepare("insert into ai_insight (metode, id_alternatif, konten, sumber, dibuat_pada) values ('topsis', null, ?, ?, now())");
+	$ins->execute(array($konten, $sumber));
 
-    $GLOBALS['ai_last_error'] = '';
-
-    if(AI_API_KEY !== ''){
-
-        try {
-
-            $prompt = ai_buatPrompt(
-                $ringkas,
-                $t['belum']
-            );
-
-            if(AI_PROVIDER === 'openai'){
-                $konten = ai_panggilOpenAI($prompt);
-            } else {
-                $konten = ai_panggilAnthropic($prompt);
-            }
-
-            $sumber = 'ai';
-
-        } catch(Exception $e){
-
-            $GLOBALS['ai_last_error'] = $e->getMessage();
-        }
-    }
-
-    if($konten === ''){
-
-        $konten = ai_narasiTemplate(
-            $ringkas,
-            $t['belum']
-        );
-
-        $sumber = 'template';
-    }
-
-    $stmt = $db->prepare("
-        INSERT INTO ai_insight
-        (
-            metode,
-            id_alternatif,
-            konten,
-            sumber,
-            dibuat_pada
-        )
-        VALUES
-        (
-            'topsis',
-            NULL,
-            ?,
-            ?,
-            NOW()
-        )
-    ");
-
-    $stmt->execute(array(
-        $konten,
-        $sumber
-    ));
-
-    return array(
-        'konten' => $konten,
-        'sumber' => $sumber,
-        'error'  => $GLOBALS['ai_last_error']
-    );
+	return array('konten' => $konten, 'sumber' => $sumber, 'error' => $GLOBALS['ai_last_error']);
 }
 
 function ai_insightTerakhir($db){
-    return $db->query("
-        SELECT *
-        FROM ai_insight
-        WHERE id_alternatif IS NULL
-        ORDER BY dibuat_pada DESC
-        LIMIT 1
-    ")->fetch(PDO::FETCH_ASSOC);
+	return $db->query("select * from ai_insight where id_alternatif is null order by dibuat_pada desc limit 1")->fetch(PDO::FETCH_ASSOC);
 }
 
 function ai_riwayatInsight($db, $limit = 10){
-
-    $limit = (int)$limit;
-
-    return $db->query("
-        SELECT *
-        FROM ai_insight
-        WHERE id_alternatif IS NULL
-        ORDER BY dibuat_pada DESC
-        LIMIT $limit
-    ")->fetchAll(PDO::FETCH_ASSOC);
+	$limit = (int)$limit;
+	return $db->query("select * from ai_insight where id_alternatif is null order by dibuat_pada desc limit $limit")->fetchAll(PDO::FETCH_ASSOC);
 }
+
 // =====================================================================
 // INOVASI: Transparansi personal + AI coaching ("Mengapa saya belum layak?").
 // Beda dengan ai_buatInsight() di atas (ringkasan UMUM untuk Pimpinan), fungsi-

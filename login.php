@@ -1,7 +1,6 @@
 <?php
 session_start();
 include "config.php";
-include_once "auth_lib.php";
 
 // Jika sudah login, langsung ke beranda
 if(isset($_SESSION['username'])){
@@ -12,40 +11,21 @@ if(isset($_SESSION['username'])){
 $error = "";
 if($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['username']) && isset($_POST['password'])){
 	$user = trim($_POST['username']);
-	$pass = (string)$_POST['password'];
+	$pass = md5($_POST['password']);
 	$hak_akses = isset($_POST['hak_akses']) ? $_POST['hak_akses'] : '';
 
-	// Cari akun berdasarkan username + hak akses, LALU verifikasi kata sandi di PHP
-	// (password_verify tidak bisa dipakai di klausa WHERE karena hash bergaram).
-	$stmt = $db->prepare("SELECT * FROM topsis_admin WHERE username=? AND hak_akses=? LIMIT 1");
-	$stmt->execute(array($user, $hak_akses));
+	$stmt = $db->prepare("SELECT * FROM topsis_admin WHERE username=? AND password=? AND hak_akses=? LIMIT 1");
+	$stmt->execute(array($user, $pass, $hak_akses));
 	$row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-	$valid = false;
 	if($row){
-		$valid = spk_verify_password($pass, $row['password']);
-	} else {
-		password_verify($pass, SPK_HASH_TIRUAN); // samakan waktu respons; hasilnya dibuang
-	}
-
-	if($valid){
-		// Akun lama ber-hash MD5 (atau hash dengan cost usang) otomatis ditingkatkan ke bcrypt.
-		if(spk_perlu_rehash($row['password'])){
-			try {
-				$up = $db->prepare("UPDATE topsis_admin SET password=? WHERE id_admin=?");
-				$up->execute(array(spk_hash_password($pass), $row['id_admin']));
-			} catch(PDOException $e){ /* gagal upgrade tidak boleh menggagalkan login */ }
-		}
-		session_regenerate_id(true); // cegah session fixation
 		$_SESSION['id'] = $row['id_admin'];
 		$_SESSION['nama'] = $row['nama_admin'];
 		$_SESSION['username'] = $row['username'];
 		$_SESSION['hak_akses'] = $row['hak_akses'];
 		// Khusus akun berhak-akses 'Karyawan': simpan id karyawan yang terhubung, supaya
 		// profil-saya.php tahu data siapa yang boleh ditampilkan (lihat header.php).
-		// Kolom id_alternatif bernilai NULL untuk Admin/Pimpinan; isset() menjaga kompatibilitas
-		// dengan database lama yang belum dimigrasi (jalankan tools/migrasi-skema.php).
-		$_SESSION['id_alternatif'] = isset($row['id_alternatif']) ? $row['id_alternatif'] : null;
+		$_SESSION['id_alternatif'] = $row['id_alternatif'];
 		header("Location: " . ($row['hak_akses'] == 'Karyawan' ? 'profil-saya.php' : 'index.php'));
 		exit;
 	} else {

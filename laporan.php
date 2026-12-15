@@ -13,13 +13,15 @@ if($_SESSION['hak_akses'] == 'Karyawan'){
 }
 include_once "topsis.php";
 include_once "ai.php";
+include_once "hibrida_lib.php";
 
 $judul = array(
 	'gabungan'        => 'Nilai Perangkingan (TOPSIS)',
 	'sangatlayak'     => 'Karyawan Yang Sangat Layak Mendapatkan Bonus',
 	'layak'           => 'Karyawan Yang Layak Mendapatkan Bonus',
 	'dipertimbangkan' => 'Karyawan Yang Dipertimbangkan Mendapatkan Bonus',
-	'tidaklayak'      => 'Karyawan Yang Tidak Layak Mendapatkan Bonus'
+	'tidaklayak'      => 'Karyawan Yang Tidak Layak Mendapatkan Bonus',
+	'hibrida'         => 'Konsensus Analisis Hibrida (TOPSIS, SAW, WP, VIKOR)'
 );
 $filterKet = array(
 	'sangatlayak'     => 'Sangat Layak',
@@ -33,9 +35,12 @@ $kategori = isset($_GET['kategori']) ? $_GET['kategori'] : '';
 $valid = isset($judul[$kategori]);
 if($valid){
 	$tanggal = date('d-m-Y');
-	$t = hitungTopsis($db);
-	$kriteria = $t['kriteria'];
-	$insightAI = ($kategori == 'gabungan') ? ai_insightTerakhir($db) : null;
+	// Laporan 'hibrida' dibaca dari lap_hibrida() (hibrida_lib.php), tidak perlu hitungTopsis().
+	if($kategori != 'hibrida'){
+		$t = hitungTopsis($db);
+		$kriteria = $t['kriteria'];
+		$insightAI = ($kategori == 'gabungan') ? ai_insightTerakhir($db) : null;
+	}
 }
 ?>
 <!DOCTYPE html>
@@ -59,10 +64,14 @@ if($valid){
 	<header class="kop">
 		<span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l5 3V10l5 3V6h4v15"/></svg></span>
 		<div>
-			<h1>Laporan Perangkingan SPK Penerima Reward Bonus - Metode TOPSIS</h1>
+			<h1><?php echo $kategori == 'hibrida' ? 'Laporan Konsensus Analisis Hibrida' : 'Laporan Perangkingan SPK Penerima Reward Bonus - Metode TOPSIS'; ?></h1>
 			<p>Pabrik Plastik "Sukses Mandiri"<?php if($kategori == 'gabungan'){ ?> &middot; Periode <?php echo $tanggal ?><?php } ?></p>
 		</div>
 	</header>
+
+	<?php if($kategori == 'hibrida'){ ?>
+	<?php lap_hibrida($db); ?>
+	<?php } else { ?>
 
 	<?php if($kategori == 'gabungan'){ ?>
 	<h2>Nilai Dasar</h2>
@@ -109,6 +118,7 @@ if($valid){
 	<?php if($kategori == 'gabungan' && $insightAI){ ?>
 	<h2>Catatan Analisis<?php echo $insightAI['sumber'] === 'ai' ? ' (Generative AI)' : ''; ?></h2>
 	<p style="line-height:1.7"><?php echo nl2br(lh($insightAI['konten'])) ?></p>
+	<?php } ?>
 	<?php } ?>
 
 	<div class="ttd">

@@ -171,6 +171,30 @@ table.t td.c,table.t th.c{text-align:center}
   .rank li{grid-template-columns:30px 1fr 52px}.rank .trk{grid-column:2/4;grid-row:2}
   .fg,.pod{grid-template-columns:1fr}.fcard{padding:20px}
 }
+
+/* ---------- analisis hibrida ---------- */
+.flow{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+.flow div{flex:1;min-width:150px;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13px;color:var(--mut)}
+.flow div b{width:24px;height:24px;border-radius:50%;background:var(--teal-l);color:var(--teal-d);display:grid;place-items:center;font-size:12px;font-weight:800;flex:none}
+.hy-ctl{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:22px 24px}
+.hy-ctl h4{font-size:15px;margin-bottom:3px}
+.hy-s{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--mut);flex:1;min-width:260px}
+.hy-s input[type=range]{flex:1;accent-color:var(--teal)}
+.hy-s b{color:var(--txt)}
+.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}
+.kp3{grid-template-columns:repeat(3,1fr)}
+.k{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);padding:16px 18px}
+.k b{display:block;font-size:19px;font-weight:800;line-height:1.2}
+.k b.sm{font-size:14.5px}
+.k .l{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
+.rk{display:flex;align-items:center;gap:8px;justify-content:center}
+.rk small{color:var(--mut);font-variant-numeric:tabular-nums}
+.sec-t{font-size:16px;font-weight:800;margin:28px 0 14px}
+@media(max-width:700px){
+  .kp{grid-template-columns:1fr 1fr}
+  .kp3{grid-template-columns:1fr}
+  .flow{flex-direction:column}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* ---------- laporan cetak ---------- */

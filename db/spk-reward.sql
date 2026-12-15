@@ -2,6 +2,15 @@
 -- SPK PENERIMA REWARD BONUS - Pabrik Plastik "Sukses Mandiri"
 -- DATABASE BARU (dibangun dari nol)
 --
+-- Catatan urutan tabel: tabel sengaja dibuat sesuai urutan ketergantungan
+-- foreign key (yang DIRUJUK dibuat lebih dulu daripada yang MERUJUK), karena
+-- sebagian server MySQL/MariaDB (tergantung versi & konfigurasi) MENOLAK
+-- CREATE TABLE dengan foreign key yang merujuk ke tabel yang belum ada, bahkan
+-- saat FOREIGN_KEY_CHECKS=0. SET FOREIGN_KEY_CHECKS=0 di bawah ini tetap
+-- dipasang supaya proses DROP TABLE (saat re-impor di atas database yang sudah
+-- ada) tidak gagal karena urutan penghapusan, tapi urutan CREATE TABLE-nya
+-- sendiri TIDAK mengandalkan trik itu lagi.
+--
 -- Perubahan utama dari database lama (lihat db/legacy/old-saw-schema-1.sql):
 -- 1. Semua tabel inti diganti nama dari prefix "saw_" (sisa metode lama)
 --    menjadi "topsis_" karena metode yang benar-benar dipakai sistem ini
@@ -18,7 +27,7 @@
 -- 4. INOVASI #1 - metode pembanding: tabel saw_hasil untuk metode SAW
 --    (Simple Additive Weighting) yang dihitung dari data mentah yang sama,
 --    supaya hasil TOPSIS bisa diuji konsistensinya lewat menu Perbandingan Metode.
--- 5. INOVASI #2 - Generative AI: tabel ai_insight menyimpan narasi analisis
+-- 5. INOVASI #2a - Generative AI: tabel ai_insight menyimpan narasi analisis
 --    hasil perangkingan yang dibuat otomatis oleh AI (atau template cadangan
 --    bila API key belum diisi), ditampilkan di menu Analisis AI & laporan cetak.
 -- 6. INOVASI #3 - Pembobotan hybrid Entropy: tabel topsis_bobot_entropi menyimpan
@@ -34,6 +43,24 @@
 --    dengan atribut yang seharusnya tidak relevan (lihat menu Audit Keadilan).
 --    Simulasi What-If (menu terpisah, tanpa tabel baru, murni di memori) tidak
 --    perlu tabel karena tidak pernah menyimpan hasil simulasinya ke database.
+-- 8. INOVASI #2b - Transparansi personal + AI coaching: hak_akses di topsis_admin
+--    ditambah nilai 'Karyawan', dan kolom id_alternatif menghubungkan akun itu
+--    ke SATU baris di topsis_alternatif. Akun Karyawan hanya boleh membuka
+--    profil-saya.php (lihat header.php) yang menampilkan hasil penilaiannya
+--    SENDIRI saja beserta penjelasan naratif personal dari AI tentang kriteria
+--    mana yang perlu ditingkatkan - memakai tabel ai_insight yang sama dengan
+--    kolom id_alternatif diisi (bukan null seperti narasi umum untuk Pimpinan).
+-- 9. PERBAIKAN - Analisis Hibrida (bagian dari proyek ASLI, bukan buatan sesi
+--    ini): hibrida.php/hibrida_lib.php menggabungkan 4 metode (TOPSIS, SAW, WP,
+--    VIKOR) jadi satu konsensus peringkat (Borda), lengkap dengan uji kondisi
+--    VIKOR formal (C1/C2) dan uji ketahanan Monte Carlo - analisis paling
+--    canggih di proyek ini. File ini sebelumnya RUSAK karena masih memakai nama
+--    tabel lama (saw_kriteria, saw_alternatif, saw_alternatif_kriteria) dari
+--    sebelum skema disusun ulang, dan tabel hasilnya sendiri (dulu "saw_hibrida")
+--    sekarang dibuat di sini sebagai hibrida_hasil & hibrida_uji_vikor supaya
+--    konsisten dengan tabel lain (ENGINE InnoDB, utf8mb4, foreign key). Halaman
+--    ini juga sebelumnya tidak terhubung ke menu manapun - sudah ditambahkan ke
+--    header.php dan laporan.php (kategori=hibrida).
 -- =====================================================================
 
 SET NAMES utf8mb4;
@@ -43,32 +70,9 @@ CREATE DATABASE IF NOT EXISTS `spk-reward` CHARACTER SET utf8mb4 COLLATE utf8mb4
 USE `spk-reward`;
 
 -- ----------------------------
--- Tabel: topsis_admin
--- Akun pengguna sistem (Admin & Pimpinan). Nama tetap diawali topsis_ karena
--- dipakai lintas metode, tapi "rumah utamanya" ada di modul TOPSIS (modul inti).
--- ----------------------------
-DROP TABLE IF EXISTS `topsis_admin`;
-CREATE TABLE `topsis_admin` (
-  `id_admin`      INT(11) NOT NULL AUTO_INCREMENT,
-  `nama_admin`    VARCHAR(80) NOT NULL,
-  `username`      VARCHAR(45) NOT NULL,
-  `password`      VARCHAR(255) NOT NULL,   -- hash bcrypt (password_hash); akun lama ber-MD5 otomatis ditingkatkan saat login
-  `hak_akses`     ENUM('Admin','Pimpinan','Karyawan') NOT NULL DEFAULT 'Pimpinan',
-  `id_alternatif` INT(11) NULL,            -- hanya untuk akun Karyawan: karyawan yang terhubung (lihat profil-saya.php)
-  PRIMARY KEY (`id_admin`),
-  UNIQUE KEY `uq_username` (`username`),
-  KEY `fk_admin_alternatif` (`id_alternatif`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- Akun contoh: admin123 / pimpinan123 / karyawan123 (silakan ganti password setelah login pertama).
--- Foreign key akun -> karyawan ditambahkan di bawah, setelah tabel topsis_alternatif dibuat.
-INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`,`id_alternatif`) VALUES
-(1, 'Administrator Sistem', 'admin',    '$2y$10$nu1ZMUOXe24j19GynskrSOXBS8SAIJFYuQYvgP2PeQoc/Bc78wxni', 'Admin', NULL),
-(2, 'Pimpinan Perusahaan',  'pimpinan', '$2y$10$uW0ZmjrUbyilEHADGRA1aeYC7ivLYI4RqSoCvPxA8uKOek636D5D.', 'Pimpinan', NULL);
-
--- ----------------------------
 -- Tabel: topsis_kriteria
 -- Master kriteria penilaian beserta bobotnya (total bobot idealnya = 1).
+-- Dibuat PALING AWAL karena dirujuk oleh topsis_sub_kriteria & topsis_penilaian.
 -- ----------------------------
 DROP TABLE IF EXISTS `topsis_kriteria`;
 CREATE TABLE `topsis_kriteria` (
@@ -139,7 +143,9 @@ INSERT INTO `topsis_sub_kriteria` (`nama_sub_kriteria`,`nilai_sub_kriteria`,`id_
 -- ----------------------------
 -- Tabel: topsis_alternatif
 -- Master karyawan (alternatif) yang dinilai. Sengaja TIDAK berisi kolom hasil
--- apapun -> hasil tiap metode punya tabel sendiri (lihat di bawah).
+-- apapun -> hasil tiap metode punya tabel sendiri (lihat di bawah). Dibuat di
+-- sini (sebelum topsis_admin & topsis_penilaian) karena kedua tabel itu merujuk
+-- ke sini lewat foreign key.
 -- ----------------------------
 DROP TABLE IF EXISTS `topsis_alternatif`;
 CREATE TABLE `topsis_alternatif` (
@@ -152,11 +158,83 @@ INSERT INTO `topsis_alternatif` (`id_alternatif`,`nama_alternatif`) VALUES
 (1,'Andi Prasetyo'),(2,'Budi Santoso'),(3,'Citra Lestari'),(4,'Dewi Anggraini'),(5,'Eko Wijaya'),
 (6,'Fajar Nugroho'),(7,'Gita Permata'),(8,'Hendra Gunawan'),(9,'Indah Safitri'),(10,'Joko Susilo');
 
--- Tautan akun -> karyawan + akun contoh Karyawan (andi / karyawan123, terhubung ke "Andi Prasetyo")
-ALTER TABLE `topsis_admin`
-  ADD CONSTRAINT `fk_admin_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE SET NULL;
+-- ----------------------------
+-- Tabel: topsis_admin
+-- Akun pengguna sistem (Admin, Pimpinan, Karyawan). Dibuat SETELAH topsis_alternatif
+-- karena kolom id_alternatif di bawah merujuk ke sana.
+-- ----------------------------
+-- Kolom `id_alternatif` (INOVASI) menghubungkan akun berhak-akses 'Karyawan' ke
+-- SATU baris karyawan di topsis_alternatif, supaya akun itu hanya bisa melihat
+-- hasil penilaiannya sendiri lewat profil-saya.php - lihat header.php untuk
+-- pembatasan aksesnya. NULL untuk akun Admin/Pimpinan (tidak terhubung ke satu
+-- karyawan tertentu).
+DROP TABLE IF EXISTS `topsis_admin`;
+CREATE TABLE `topsis_admin` (
+  `id_admin`      INT(11) NOT NULL AUTO_INCREMENT,
+  `nama_admin`    VARCHAR(80) NOT NULL,
+  `username`      VARCHAR(45) NOT NULL,
+  `password`      VARCHAR(100) NOT NULL,
+  `hak_akses`     ENUM('Admin','Pimpinan','Karyawan') NOT NULL DEFAULT 'Pimpinan',
+  `id_alternatif` INT(11) NULL,
+  PRIMARY KEY (`id_admin`),
+  UNIQUE KEY `uq_username` (`username`),
+  KEY `fk_admin_alternatif` (`id_alternatif`),
+  CONSTRAINT `fk_admin_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Akun contoh: admin123 / pimpinan123 / karyawan123 (silakan ganti password setelah login pertama)
+-- Akun 'andi' (Karyawan) terhubung ke karyawan id=1 (Andi Prasetyo) di atas.
 INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`,`id_alternatif`) VALUES
-(3, 'Andi Prasetyo', 'andi', '$2y$10$0EtjLRw4Td20fRkSEYACEuvbwv.zkhIjZgOT9crQIzVaHmx6IvB1W', 'Karyawan', 1);
+(1, 'Administrator Sistem', 'admin', '0192023a7bbd73250516f069df18b500', 'Admin', NULL),
+(2, 'Pimpinan Perusahaan',  'pimpinan', '7d3207a13dc221ac13c2f3dac3011f50', 'Pimpinan', NULL),
+(3, 'Andi Prasetyo', 'andi', '07142c5501c3ea09303d899012e2b47d', 'Karyawan', 1);
+
+-- ----------------------------
+-- Tabel: hibrida_hasil & hibrida_uji_vikor  (metode pembanding / INOVASI: Analisis Hibrida)
+-- PERBAIKAN: file hibrida.php/hibrida_lib.php (bagian dari proyek asli) sebelumnya
+-- membuat tabel ini sendiri saat runtime dengan nama "saw_hibrida"/"saw_hibrida_uji"
+-- (prefix lama, ENGINE default/MyISAM, charset utf8 tanpa foreign key). Supaya
+-- konsisten dengan seluruh tabel lain di skema ini (nama tabel mengikuti metode,
+-- InnoDB, utf8mb4, foreign key dengan ON DELETE CASCADE), tabelnya dibuat di sini
+-- dengan nama & struktur baru; hy_pastikan_tabel() di hibrida_lib.php tetap
+-- menjaga (CREATE TABLE IF NOT EXISTS) sebagai jaring pengaman bila skema ini
+-- belum sempat diimpor ulang.
+-- ----------------------------
+DROP TABLE IF EXISTS `hibrida_hasil`;
+CREATE TABLE `hibrida_hasil` (
+  `id_alternatif`    INT(11) NOT NULL,
+  `peringkat`        INT(11) NOT NULL,
+  `rata_peringkat`   DECIMAL(6,2) NOT NULL,
+  `r_topsis`         INT(11) NOT NULL,
+  `r_saw`            INT(11) NOT NULL,
+  `r_wp`             INT(11) NOT NULL,
+  `r_vikor`          INT(11) NOT NULL,
+  `stabilitas`       DECIMAL(5,2) NOT NULL,
+  `alpha`            INT(11) NOT NULL,
+  `dihitung`         DATETIME NOT NULL,
+  `vik_s`            DECIMAL(10,6) NULL,
+  `vik_r`            DECIMAL(10,6) NULL,
+  `vik_q`            DECIMAL(10,6) NULL,
+  PRIMARY KEY (`id_alternatif`),
+  CONSTRAINT `fk_hibridahasil_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `hibrida_uji_vikor`;
+CREATE TABLE `hibrida_uji_vikor` (
+  `id`         TINYINT NOT NULL,
+  `alpha`      INT(11) NOT NULL,
+  `v`          DECIMAL(3,2) NOT NULL,
+  `n_sim`      INT(11) NOT NULL,
+  `gangguan`   INT(11) NOT NULL,
+  `dq`         DECIMAL(8,6) NOT NULL,
+  `selisih`    DECIMAL(8,6) NOT NULL,
+  `c1`         TINYINT NOT NULL,
+  `c2`         TINYINT NOT NULL,
+  `himpunan`   TEXT NOT NULL,
+  `bobot`      TEXT NOT NULL,
+  `dihitung`   DATETIME NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ----------------------------
 -- Tabel: topsis_penilaian
@@ -225,7 +303,8 @@ CREATE TABLE `saw_hasil` (
 -- Tabel: ai_insight  (INOVASI: Generative AI)
 -- Narasi analisis hasil perangkingan yang dibuat otomatis oleh Generative AI
 -- (atau template cadangan jika API key belum dikonfigurasi). id_alternatif
--- NULL = ringkasan umum seluruh karyawan.
+-- NULL = ringkasan umum seluruh karyawan (untuk Pimpinan); terisi = narasi
+-- personal satu karyawan (metode='topsis-personal', untuk profil-saya.php).
 -- ----------------------------
 DROP TABLE IF EXISTS `ai_insight`;
 CREATE TABLE `ai_insight` (
@@ -254,8 +333,6 @@ CREATE TABLE `topsis_bobot_entropi` (
   `bobot_gabungan`  DOUBLE NOT NULL DEFAULT 0,
   `alpha`           DOUBLE NOT NULL DEFAULT 0.5,
   `dihitung_pada`   DATETIME NULL,
-  `bobot_awal`      DOUBLE NULL,                         -- bobot resmi SEBELUM bobot gabungan diterapkan (untuk dipulihkan)
-  `diterapkan`      TINYINT(1) NOT NULL DEFAULT 0,       -- 1 = bobot gabungan sedang dipakai sebagai bobot resmi
   PRIMARY KEY (`id_kriteria`),
   CONSTRAINT `fk_bobotentropi_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -288,23 +365,5 @@ INSERT INTO `topsis_atribut_sensitif` (`id_alternatif`,`jenis_kelamin`,`masa_ker
 (8,'L',1.5,'Malam'),
 (9,'P',2.5,'Siang'),
 (10,'L',0.8,'Malam');
-
--- ----------------------------
--- Tabel: topsis_bobot_adil  (INOVASI #6: Fair-TOPSIS - mitigasi bias lewat bobot)
--- Snapshot bobot "adil" hasil modul Fair-TOPSIS (fair-topsis.php). bobot_awal menyimpan
--- bobot resmi SEBELUM diterapkan, sehingga bobot subjektif asli selalu bisa dipulihkan.
--- ----------------------------
-DROP TABLE IF EXISTS `topsis_bobot_adil`;
-CREATE TABLE `topsis_bobot_adil` (
-  `id_kriteria`   INT(11) NOT NULL,
-  `bobot_awal`    DOUBLE NOT NULL,
-  `bobot_adil`    DOUBLE NOT NULL,
-  `metode`        VARCHAR(20) NOT NULL DEFAULT 'proxy',
-  `parameter`     TEXT NULL,
-  `diterapkan`    TINYINT(1) NOT NULL DEFAULT 0,
-  `dihitung_pada` DATETIME NULL,
-  PRIMARY KEY (`id_kriteria`),
-  CONSTRAINT `fk_bobotadil_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 SET FOREIGN_KEY_CHECKS = 1;

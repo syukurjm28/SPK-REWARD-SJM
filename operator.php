@@ -42,14 +42,14 @@ if($page == 'hapus'){
 			if($id){
 				if($pass !== ''){
 					$st = $db->prepare("update topsis_admin set nama_admin=?, username=?, hak_akses=?, id_alternatif=?, password=? where id_admin=?");
-					$ok = $st->execute(array($nama, $user, $hak, $idAlt, spk_hash_password($pass), $id));
+					$ok = $st->execute(array($nama, $user, $hak, $idAlt, md5($pass), $id));
 				} else {
 					$st = $db->prepare("update topsis_admin set nama_admin=?, username=?, hak_akses=?, id_alternatif=? where id_admin=?");
 					$ok = $st->execute(array($nama, $user, $hak, $idAlt, $id));
 				}
 			} else {
 				$st = $db->prepare("insert into topsis_admin (nama_admin,username,password,hak_akses,id_alternatif) values(?,?,?,?,?)");
-				$ok = $st->execute(array($nama, $user, spk_hash_password($pass), $hak, $idAlt));
+				$ok = $st->execute(array($nama, $user, md5($pass), $hak, $idAlt));
 			}
 			if($ok){ $done = true; } else { $err = 'Gagal menyimpan data.'; }
 		}

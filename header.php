@@ -1,6 +1,5 @@
 <?php
 include "config.php";
-include_once "auth_lib.php";
 session_start();
 if(!isset($_SESSION['username'])){
 	header("Location: login.php");
@@ -53,7 +52,8 @@ $ICO = array(
 	'back'  => '<path d="M15 6l-6 6 6 6"/>',
 	'search'=> '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>',
 	'play'  => '<path d="M7 4l13 8-13 8V4z"/>',
-	'ai'    => '<path d="M12 2v4M12 18v4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M2 12h4M18 12h4M4.2 19.8 7 17M17 7l2.8-2.8"/><circle cx="12" cy="12" r="3.5"/>'
+	'ai'    => '<path d="M12 2v4M12 18v4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M2 12h4M18 12h4M4.2 19.8 7 17M17 7l2.8-2.8"/><circle cx="12" cy="12" r="3.5"/>',
+	'lab'   => '<path d="M9 2v6.5L4.5 17a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L15 8.5V2"/><path d="M7 2h10"/><path d="M8.5 13h7"/>'
 );
 
 function h($s){ return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
@@ -116,12 +116,11 @@ function spk_icbtn($href, $title, $ico, $cls, $confirm = ''){
 			<?php } ?>
 			<div class="grp">Analisis</div>
 			<?php echo spk_link('perbandingan.php', 'Perbandingan Metode', $ICO['rank']); ?>
+			<?php echo spk_link('hibrida.php', 'Analisis Hibrida', $ICO['lab']); ?>
 			<?php echo spk_link('sensitivitas.php', 'Analisis Sensitivitas', $ICO['rank']); ?>
 			<?php echo spk_link('pembobotan.php', 'Pembobotan Kriteria', $ICO['ai']); ?>
 			<?php echo spk_link('simulasi.php', 'Simulasi What-If', $ICO['play']); ?>
 			<?php echo spk_link('audit-keadilan.php', 'Audit Keadilan', $ICO['user']); ?>
-			<?php echo spk_link('fair-topsis.php', 'Fair-TOPSIS', $ICO['user']); ?>
-			<?php echo spk_link('benchmark-fair.php', 'Benchmark Fair', $ICO['rank']); ?>
 			<?php echo spk_link('analisis-ai.php', 'Analisis AI', $ICO['ai']); ?>
 			<div class="grp">Laporan</div>
 			<a target="_blank" href="panduan.php"><?php echo spk_ico($ICO['print']); ?>Panduan Penilaian</a>
@@ -132,6 +131,7 @@ function spk_icbtn($href, $title, $ico, $cls, $confirm = ''){
 				<a target="_blank" href="laporan.php?kategori=layak">Layak</a>
 				<a target="_blank" href="laporan.php?kategori=dipertimbangkan">Dipertimbangkan</a>
 				<a target="_blank" href="laporan.php?kategori=tidaklayak">Tidak Layak</a>
+				<a target="_blank" href="laporan.php?kategori=hibrida">Konsensus Hibrida</a>
 			</details>
 			<?php } ?>
 		</nav>

@@ -91,50 +91,55 @@ function hy_uji_vikor($m, $ids){
 	else if(!$c2){ $him[] = $a2; }
 	return array('dq' => $dq, 'a1' => $a1, 'a2' => $a2, 'sel' => $sel, 'c1' => $c1, 'c2' => $c2, 'him' => $him, 'urut' => $u);
 }
+// Catatan perbaikan: tabel di bawah ini awalnya bernama saw_hibrida/saw_hibrida_uji
+// (prefix "saw_" peninggalan sebelum skema disusun ulang) - diganti menjadi
+// hibrida_hasil/hibrida_uji_vikor supaya konsisten dengan konvensi penamaan
+// proyek (nama tabel mengikuti metode: topsis_hasil, saw_hasil, hibrida_hasil).
+// Juga ditingkatkan ke ENGINE=InnoDB + utf8mb4 + foreign key yang benar,
+// konsisten dengan seluruh tabel lain di db/spk-reward.sql.
 function hy_pastikan_tabel($db){
-	$db->exec("CREATE TABLE IF NOT EXISTS saw_hibrida (
-		id_alternatif INT NOT NULL PRIMARY KEY,
+	$db->exec("CREATE TABLE IF NOT EXISTS hibrida_hasil (
+		id_alternatif INT(11) NOT NULL PRIMARY KEY,
 		peringkat INT NOT NULL,
 		rata_peringkat DECIMAL(6,2) NOT NULL,
 		r_topsis INT NOT NULL, r_saw INT NOT NULL, r_wp INT NOT NULL, r_vikor INT NOT NULL,
 		stabilitas DECIMAL(5,2) NOT NULL,
 		alpha INT NOT NULL,
-		dihitung DATETIME NOT NULL
-	) DEFAULT CHARSET=utf8");
-	if(!$db->query("show columns from saw_hibrida like 'vik_q'")->fetch()){
-		$db->exec("alter table saw_hibrida add column vik_s decimal(10,6) null, add column vik_r decimal(10,6) null, add column vik_q decimal(10,6) null");
-	}
-	$db->exec("CREATE TABLE IF NOT EXISTS saw_hibrida_uji (
+		dihitung DATETIME NOT NULL,
+		vik_s DECIMAL(10,6) NULL, vik_r DECIMAL(10,6) NULL, vik_q DECIMAL(10,6) NULL,
+		CONSTRAINT fk_hibridahasil_alternatif FOREIGN KEY (id_alternatif) REFERENCES topsis_alternatif (id_alternatif) ON DELETE CASCADE
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+	$db->exec("CREATE TABLE IF NOT EXISTS hibrida_uji_vikor (
 		id TINYINT NOT NULL PRIMARY KEY,
 		alpha INT NOT NULL, v DECIMAL(3,2) NOT NULL, n_sim INT NOT NULL, gangguan INT NOT NULL,
 		dq DECIMAL(8,6) NOT NULL, selisih DECIMAL(8,6) NOT NULL, c1 TINYINT NOT NULL, c2 TINYINT NOT NULL,
 		himpunan TEXT NOT NULL, bobot TEXT NOT NULL, dihitung DATETIME NOT NULL
-	) DEFAULT CHARSET=utf8");
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 function hy_simpan($db, $p){
 	hy_pastikan_tabel($db);
 	$m = $p['m']; $u = $p['uji'];
 	$db->beginTransaction();
-	$db->exec("delete from saw_hibrida");
-	$db->exec("delete from saw_hibrida_uji");
-	$st = $db->prepare("insert into saw_hibrida(id_alternatif,peringkat,rata_peringkat,r_topsis,r_saw,r_wp,r_vikor,stabilitas,alpha,dihitung,vik_s,vik_r,vik_q) values(?,?,?,?,?,?,?,?,?,now(),?,?,?)");
+	$db->exec("delete from hibrida_hasil");
+	$db->exec("delete from hibrida_uji_vikor");
+	$st = $db->prepare("insert into hibrida_hasil(id_alternatif,peringkat,rata_peringkat,r_topsis,r_saw,r_wp,r_vikor,stabilitas,alpha,dihitung,vik_s,vik_r,vik_q) values(?,?,?,?,?,?,?,?,?,now(),?,?,?)");
 	foreach($p['ids'] as $i){
 		$st->execute(array($i, $p['kon'][$i], $p['mean'][$i], $p['r']['t'][$i], $p['r']['s'][$i], $p['r']['w'][$i], $p['r']['v'][$i], $p['pc'][$i], $p['alpha'], $m['S'][$i], $m['R'][$i], $m['Q'][$i]));
 	}
 	$nm = array(); foreach($u['him'] as $i){ $nm[] = $p['nama'][$i]; }
-	$db->prepare("insert into saw_hibrida_uji(id,alpha,v,n_sim,gangguan,dq,selisih,c1,c2,himpunan,bobot,dihitung) values(1,?,?,?,?,?,?,?,?,?,?,now())")
+	$db->prepare("insert into hibrida_uji_vikor(id,alpha,v,n_sim,gangguan,dq,selisih,c1,c2,himpunan,bobot,dihitung) values(1,?,?,?,?,?,?,?,?,?,?,now())")
 		->execute(array($p['alpha'], 0.5, $p['N'], 40, $u['dq'], $u['sel'], $u['c1'] ? 1 : 0, $u['c2'] ? 1 : 0, implode('; ', $nm), json_encode($p['bobot'])));
 	$db->commit();
 }
 function lap_hibrida($db){
 	hy_pastikan_tabel($db);
-	$rows = $db->query("select h.*, a.nama_alternatif from saw_hibrida h join saw_alternatif a on a.id_alternatif=h.id_alternatif order by h.peringkat, a.nama_alternatif")->fetchAll(PDO::FETCH_ASSOC);
+	$rows = $db->query("select h.*, a.nama_alternatif from hibrida_hasil h join topsis_alternatif a on a.id_alternatif=h.id_alternatif order by h.peringkat, a.nama_alternatif")->fetchAll(PDO::FETCH_ASSOC);
 	echo '<h2>Konsensus Hibrida</h2>';
 	if(count($rows) == 0){
 		echo '<p class="muted">Konsensus hibrida belum disimpan. Buka menu Analisis Hibrida lalu klik Simpan Konsensus.</p>';
 		return;
 	}
-	$u = $db->query("select * from saw_hibrida_uji where id=1")->fetch(PDO::FETCH_ASSOC);
+	$u = $db->query("select * from hibrida_uji_vikor where id=1")->fetch(PDO::FETCH_ASSOC);
 	$a = (int)$rows[0]['alpha'];
 	echo '<p class="muted" style="margin-bottom:10px">Bobot hibrida: '.$a.'% pakar + '.(100 - $a).'% entropi. Metode: TOPSIS, SAW, WP, dan VIKOR digabung dengan konsensus Borda (rata-rata peringkat). Dihitung '.date('d-m-Y H:i', strtotime($rows[0]['dihitung'])).'.</p>';
 	$bb = $u ? json_decode($u['bobot'], true) : null;

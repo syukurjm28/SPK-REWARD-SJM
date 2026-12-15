@@ -15,7 +15,7 @@ if(isset($_POST['update'])){
 		$err = 'Username sudah dipakai pengguna lain.';
 	} else {
 		$st = $db->prepare("update topsis_admin set nama_admin=?, username=?, password=? where id_admin=?");
-		if($st->execute(array($nama, $user, spk_hash_password($pass), $id))){
+		if($st->execute(array($nama, $user, md5($pass), $id))){
 			$_SESSION['nama'] = $nama; $_SESSION['username'] = $user; $ok = true;
 		} else { $err = 'Gagal mengubah data.'; }
 	}

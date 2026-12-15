@@ -4,13 +4,16 @@ include_once "topsis.php";
 include_once "hibrida_lib.php";
 
 // ===== Analisis Hibrida: Bobot Pakar + Entropi -> TOPSIS, SAW, WP -> Konsensus Borda -> Uji Ketahanan Monte Carlo =====
-$krit = $db->query("select * from saw_kriteria order by id_kriteria")->fetchAll(PDO::FETCH_ASSOC);
+// Catatan perbaikan: file ini awalnya memakai nama tabel lama (saw_kriteria,
+// saw_alternatif_kriteria, saw_alternatif) peninggalan sebelum seluruh skema
+// database disusun ulang ke prefix topsis_* - sudah disesuaikan di bawah ini.
+$krit = $db->query("select * from topsis_kriteria order by id_kriteria")->fetchAll(PDO::FETCH_ASSOC);
 $kids = array(); $w0 = array(); $knama = array();
 foreach($krit as $k){ $kids[] = $k['id_kriteria']; $w0[$k['id_kriteria']] = (float)$k['bobot_kriteria']; $knama[$k['id_kriteria']] = $k['nama_kriteria']; }
 $X = array();
-foreach($db->query("select * from saw_alternatif_kriteria")->fetchAll(PDO::FETCH_ASSOC) as $r){ $X[$r['id_alternatif']][$r['id_kriteria']] = (float)$r['nilai_alternatif_kriteria']; }
+foreach($db->query("select * from topsis_penilaian")->fetchAll(PDO::FETCH_ASSOC) as $r){ $X[$r['id_alternatif']][$r['id_kriteria']] = (float)$r['nilai_penilaian']; }
 $nama = array(); $ids = array();
-foreach($db->query("select * from saw_alternatif order by id_alternatif")->fetchAll(PDO::FETCH_ASSOC) as $a){
+foreach($db->query("select * from topsis_alternatif order by id_alternatif")->fetchAll(PDO::FETCH_ASSOC) as $a){
 	$ok = count($kids) > 0;
 	foreach($kids as $k){ if(!isset($X[$a['id_alternatif']][$k])){ $ok = false; break; } }
 	if($ok){ $ids[] = $a['id_alternatif']; $nama[$a['id_alternatif']] = $a['nama_alternatif']; }
@@ -66,7 +69,7 @@ if(count($ids) < 3){
 		catch(Exception $e){ $info = 'gagal'; }
 	}
 	hy_pastikan_tabel($db);
-	$sv = $db->query("select count(*) c, max(dihitung) t, max(alpha) a from saw_hibrida")->fetch(PDO::FETCH_ASSOC);
+	$sv = $db->query("select count(*) c, max(dihitung) t, max(alpha) a from hibrida_hasil")->fetch(PDO::FETCH_ASSOC);
 	?>
 	<form method="get" class="panel hy-ctl">
 		<div><h4>Komposisi bobot hibrida</h4><p class="muted">Gabungkan bobot kriteria dari pakar dengan bobot objektif hasil Entropi Shannon.</p></div>
