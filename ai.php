@@ -12,6 +12,24 @@
 //   Pimpinan).
 // =====================================================================
 
+// ---------------------------------------------------------------------
+// KONFIGURASI AI - nilai bawaan yang aman. Urutan prioritas (yang pertama menang):
+//   1. define() di config.php (jika ada)
+//   2. config.local.php (tidak ikut ke GitHub; lihat .gitignore)   <- dimuat di sini
+//   3. environment variable (ANTHROPIC_API_KEY / OPENAI_API_KEY, AI_PROVIDER, AI_MODEL, AI_ENDPOINT)
+//   4. bawaan di bawah (tanpa API key -> narasi template, aplikasi tetap berfungsi penuh)
+// Mengapa di sini: config.php di repo hanya memuat komentar konfigurasi AI tanpa define(),
+// sehingga fitur AI dan "Buat Penjelasan Saya" fatal error (konstanta tidak terdefinisi).
+// ---------------------------------------------------------------------
+if(is_file(__DIR__ . '/config.local.php')){ include_once __DIR__ . '/config.local.php'; }
+$ai_prov = defined('AI_PROVIDER') ? AI_PROVIDER : (getenv('AI_PROVIDER') ?: 'anthropic');
+defined('AI_PROVIDER') || define('AI_PROVIDER', $ai_prov);
+defined('AI_API_KEY') || define('AI_API_KEY', trim((string)(getenv($ai_prov === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY') ?: getenv('AI_API_KEY') ?: '')));
+defined('AI_MODEL') || define('AI_MODEL', getenv('AI_MODEL') ?: ($ai_prov === 'openai' ? 'gpt-4o-mini' : 'claude-sonnet-5-5'));
+defined('AI_ENDPOINT') || define('AI_ENDPOINT', (string)(getenv('AI_ENDPOINT') ?: ''));
+defined('AI_BATAS_PERSONAL_HARIAN') || define('AI_BATAS_PERSONAL_HARIAN', 5); // 0 = tanpa batas
+unset($ai_prov);
+
 function ai_ringkasanData($t, $s = null){
 	$ringkas = array();
 	foreach($t['data'] as $d){

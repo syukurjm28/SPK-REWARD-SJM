@@ -2,6 +2,7 @@
 include "header.php";
 include_once "topsis.php";
 include_once "hibrida_lib.php";
+include_once "entropy.php";
 
 // ===== Analisis Hibrida: Bobot Pakar + Entropi -> TOPSIS, SAW, WP -> Konsensus Borda -> Uji Ketahanan Monte Carlo =====
 // Catatan perbaikan: file ini awalnya memakai nama tabel lama (saw_kriteria,
@@ -9,7 +10,10 @@ include_once "hibrida_lib.php";
 // database disusun ulang ke prefix topsis_* - sudah disesuaikan di bawah ini.
 $krit = $db->query("select * from topsis_kriteria order by id_kriteria")->fetchAll(PDO::FETCH_ASSOC);
 $kids = array(); $w0 = array(); $knama = array();
-foreach($krit as $k){ $kids[] = $k['id_kriteria']; $w0[$k['id_kriteria']] = (float)$k['bobot_kriteria']; $knama[$k['id_kriteria']] = $k['nama_kriteria']; }
+// Bobot "pakar" = bobot subjektif DASAR, bukan bobot resmi saat ini: bobot resmi bisa sudah berisi hasil
+// Entropy/Fair-TOPSIS yang diterapkan, sehingga memakainya akan menghitung Entropy dua kali.
+$dasar = bobotSubjektifDasar($db, $krit);
+foreach($krit as $k){ $kids[] = $k['id_kriteria']; $w0[$k['id_kriteria']] = $dasar[$k['id_kriteria']]; $knama[$k['id_kriteria']] = $k['nama_kriteria']; }
 $X = array();
 foreach($db->query("select * from topsis_penilaian")->fetchAll(PDO::FETCH_ASSOC) as $r){ $X[$r['id_alternatif']][$r['id_kriteria']] = (float)$r['nilai_penilaian']; }
 $nama = array(); $ids = array();
@@ -60,7 +64,9 @@ if(count($ids) < 3){
 	$mxw = max(max($ws), max($we), max($wh));
 	$pcs = array(); foreach($ids as $i){ $pcs[$i] = round($stab[$i] / $N * 100, 2); }
 	$info = '';
-	if($spk_admin && $_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan'])){
+	if($spk_admin && $_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan']) && !spk_csrf_valid()){
+		$info = 'csrf';
+	} else if($spk_admin && $_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan'])){
 		try {
 			$bb = array(); foreach($kids as $k){ $bb[] = array('n' => $knama[$k], 'p' => $ws[$k], 'e' => $we[$k], 'h' => $wh[$k]); }
 			hy_simpan($db, array('ids' => $ids, 'kon' => $kon, 'mean' => $mean, 'r' => array('t' => $rt, 's' => $rs, 'w' => $rw, 'v' => $rv), 'pc' => $pcs, 'alpha' => $alpha, 'm' => $m, 'uji' => $uji, 'nama' => $nama, 'bobot' => $bb, 'N' => $N));
@@ -87,11 +93,12 @@ if(count($ids) < 3){
 
 	<?php if($info == 'ok'){ ?><div class="alert al-g">Konsensus hibrida berhasil disimpan dan akan tampil di laporan cetak.</div><?php } ?>
 	<?php if($info == 'gagal'){ ?><div class="alert al-r">Gagal menyimpan konsensus hibrida.</div><?php } ?>
+	<?php if($info == 'csrf'){ ?><div class="alert al-r">Token keamanan tidak valid. Muat ulang halaman lalu coba lagi.</div><?php } ?>
 	<div class="panel hy-ctl">
 		<div><h4>Simpan ke laporan</h4><p class="muted"><?php echo (int)$sv['c'] > 0 ? 'Tersimpan: '.(int)$sv['c'].' karyawan, bobot '.(int)$sv['a'].'% pakar, '.h(date('d-m-Y H:i', strtotime($sv['t']))).'.' : 'Belum ada konsensus tersimpan.' ?></p></div>
 		<div class="act">
 			<a class="btn" target="_blank" href="laporan.php?kategori=hibrida">Lihat laporan</a>
-			<?php if($spk_admin){ ?><form method="post" action="?a=<?php echo $alpha ?>" style="margin:0"><button type="submit" name="simpan" value="1" class="btn btn-d">Simpan Konsensus</button></form><?php } ?>
+			<?php if($spk_admin){ ?><form method="post" action="?a=<?php echo $alpha ?>" style="margin:0"><?php echo spk_csrf_field() ?><button type="submit" name="simpan" value="1" class="btn btn-d">Simpan Konsensus</button></form><?php } ?>
 		</div>
 	</div>
 

@@ -513,3 +513,42 @@ lingkungan audit), jadi satu hal perlu dicek langsung: query jatah harian di `ai
 (`dibuat_pada >= (now() - interval 1 day)`). Lakukan impor `db/spk-reward.sql`, login sebagai `andi`, klik
 "Buat Penjelasan Saya" beberapa kali, dan pastikan pembatasnya bekerja.
 
+## 14. Perbaikan keamanan, bobot Entropy, dan modul Fair-TOPSIS (Desember 2026)
+
+Catatan penggabungan: repo ini berisi dua jalur pekerjaan yang dikerjakan terpisah (bagian 13 di atas: audit, penataan skema, `hibrida`, konfigurasi AI;
+bagian ini: Fair-TOPSIS dan perbaikan di bawah). Bagian ini digabung **tanpa membuang bagian 13**. Satu penyesuaian penting: butir "Password disimpan sebagai MD5"
+pada 13c **tidak lagi berlaku**, karena penggantian ke `password_hash()` memang diminta dan sudah dikerjakan di butir 2 di bawah (dengan peningkatan otomatis
+akun lama saat login, jadi tidak ada migrasi diam-diam yang memutus akun).
+
+1. **Bobot Entropy tidak lagi menimpa bobot subjektif asli (drift).** Dulu "Terapkan Bobot Gabungan" menimpa `bobot_kriteria`, lalu perhitungan Entropy
+   berikutnya membaca kolom yang sama sebagai "bobot subjektif". Diuji pada kode lama: setelah enam kali hitung+terapkan, bobot Kerjasama merayap
+   0,15 -> 0,23 dan Produktivitas 0,20 -> 0,15. Kini bobot resmi sebelum penerapan disimpan (`topsis_bobot_entropi.bobot_awal`), perhitungan ulang selalu
+   memakai bobot awal itu, dan ada tombol **Pulihkan Bobot Awal**. Entropy dan Fair-TOPSIS boleh bertumpuk (Entropy lalu Fair) dan dilepas berurutan
+   terbalik; sistem menolak urutan yang akan menghilangkan bobot asli. Bobot yang sudah diterapkan pada versi lama (tanpa catatan `bobot_awal`)
+   dideteksi dan dicatat otomatis agar bobot subjektif asli di snapshot tidak tertimpa.
+2. **Kata sandi memakai `password_hash()` (bcrypt), bukan MD5** (`auth_lib.php`; `login.php`, `operator.php`, `ubahpassword.php`). Akun ber-MD5 tetap
+   bisa login dan hash-nya otomatis ditingkatkan saat login berhasil. `php tools/cek-password-legacy.php` menampilkan akun yang belum ditingkatkan.
+   Login juga memanggil `session_regenerate_id()` dan menyamakan waktu respons saat username tidak ada. Akun contoh di `db/spk-reward.sql` kini bcrypt
+   (kata sandi tetap `admin123`, `pimpinan123`, `karyawan123`).
+3. **Analisis Hibrida:** bobot "pakar" kini memakai bobot subjektif dasar (bukan bobot resmi yang bisa sudah berisi hasil Entropy/Fair, yang akan
+   menghitung Entropy dua kali), dan tombol Simpan Konsensus dilindungi token CSRF.
+4. **Fair-TOPSIS** (menu Fair-TOPSIS dan Benchmark Fair): lihat `README-FAIR-TOPSIS.md`. Bukti empiris bersandar pada benchmark simulasi, bukan data riil
+   yang hanya 10 karyawan.
+5. **Database lama (sudah terpakai):** jangan impor ulang; jalankan `php tools/migrasi-skema.php` sekali (idempoten, MySQL & MariaDB; padanan SQL MariaDB:
+   `db/migrasi-perbaikan.sql`). Ia menyelaraskan `topsis_admin`, memperlebar kolom password, menambah kolom pelacakan bobot Entropy, membuat `topsis_bobot_adil`,
+   dan mencatat status bobot Entropy warisan.
+6. **Tes:** `php tools/test-perbaikan.php` dan `php tools/test-fair-topsis.php`. Tes pertama mencadangkan lalu memulihkan persis tabel bobot, dan juga memindai
+   kode: setiap tabel yang dirujuk harus ada, setiap ikon harus terdefinisi, setiap `laporan.php?kategori=...` harus didukung.
+
+7. **Konfigurasi AI tidak terdefinisi di repo.** `config.php` di GitHub hanya berisi *komentar* konfigurasi AI tanpa satu pun `define()` (bagian 13 #1 mengaku sudah
+   dipulihkan, tetapi yang ter-push tidak memuatnya). Akibatnya "Buat Penjelasan Saya" (akun Karyawan) dan Analisis AI **fatal error** (HTTP 500) di instalasi baru. `ai.php`
+   kini memuat `config.local.php` bila ada, lalu memberi nilai bawaan hanya untuk konstanta yang belum didefinisikan: tanpa API key -> narasi template, model
+   `claude-sonnet-5-5`, batas 5 penjelasan/24 jam. `config.php` Anda (berisi kredensial DB) sengaja tidak diubah; define di `config.php`/`config.local.php`
+   tetap menang. Pembatas harian sudah diuji di MariaDB: 5 permintaan pertama berhasil, ke-6 dan seterusnya ditolak.
+
+**Berkas `usn and pw.txt`:** isinya (3 akun) sama dengan akun demo yang memang sudah tercantum di README ini, jadi bukan kebocoran kredensial sungguhan.
+Sebelum dipakai dengan data riil, tetap ganti sandi akun demo itu dan hapus akun yang tidak dipakai; berkas ini sebaiknya tidak dipakai untuk menyimpan sandi akun sungguhan.
+
+Belum dikerjakan: pembatasan percobaan login (anti brute force), flag cookie sesi `HttpOnly`/`SameSite`, token CSRF pada formulir di luar halaman bobot dan hibrida
+(Operator, Kriteria, dst.), dan permintaan sandi lama pada `ubahpassword.php`.
+

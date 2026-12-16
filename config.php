@@ -18,17 +18,5 @@ try {
 	die("Koneksi database gagal: " . htmlspecialchars($e->getMessage()));
 }
 
-// ======================================================================
-// KONFIGURASI GENERATIVE AI (INOVASI)
-// Dipakai oleh ai.php untuk membuat narasi analisis hasil perangkingan
-// secara otomatis. Sistem TETAP BERFUNGSI PENUH tanpa API key: bila
-// AI_API_KEY kosong atau pemanggilan API gagal, ai.php otomatis memakai
-// narasi berbasis template (lihat fungsi narasiTemplate() di ai.php),
-// jadi fitur ini aman dicoba walau belum punya API key sekalipun.
-//
-// AI_PROVIDER: 'anthropic' (Claude) atau 'openai' (atau kompatibel OpenAI).
-// Sebaiknya isi API key lewat environment variable di server
-// (mis. ANTHROPIC_API_KEY) daripada menulis langsung di file ini.
-// ======================================================================
 
 ?>

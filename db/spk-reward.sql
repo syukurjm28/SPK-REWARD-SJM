@@ -173,7 +173,7 @@ CREATE TABLE `topsis_admin` (
   `id_admin`      INT(11) NOT NULL AUTO_INCREMENT,
   `nama_admin`    VARCHAR(80) NOT NULL,
   `username`      VARCHAR(45) NOT NULL,
-  `password`      VARCHAR(100) NOT NULL,
+  `password`      VARCHAR(255) NOT NULL,   -- hash bcrypt (password_hash); akun lama ber-MD5 otomatis ditingkatkan saat login
   `hak_akses`     ENUM('Admin','Pimpinan','Karyawan') NOT NULL DEFAULT 'Pimpinan',
   `id_alternatif` INT(11) NULL,
   PRIMARY KEY (`id_admin`),
@@ -186,9 +186,9 @@ CREATE TABLE `topsis_admin` (
 -- (silakan ganti password setelah login pertama)
 -- Akun 'andi' (Karyawan) terhubung ke karyawan id=1 (Andi Prasetyo) di atas.
 INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`,`id_alternatif`) VALUES
-(1, 'Administrator Sistem', 'admin', '0192023a7bbd73250516f069df18b500', 'Admin', NULL),
-(2, 'Pimpinan Perusahaan',  'pimpinan', '7d3207a13dc221ac13c2f3dac3011f50', 'Pimpinan', NULL),
-(3, 'Andi Prasetyo', 'andi', '07142c5501c3ea09303d899012e2b47d', 'Karyawan', 1);
+(1, 'Administrator Sistem', 'admin', '$2y$10$nu1ZMUOXe24j19GynskrSOXBS8SAIJFYuQYvgP2PeQoc/Bc78wxni', 'Admin', NULL),
+(2, 'Pimpinan Perusahaan',  'pimpinan', '$2y$10$uW0ZmjrUbyilEHADGRA1aeYC7ivLYI4RqSoCvPxA8uKOek636D5D.', 'Pimpinan', NULL),
+(3, 'Andi Prasetyo', 'andi', '$2y$10$0EtjLRw4Td20fRkSEYACEuvbwv.zkhIjZgOT9crQIzVaHmx6IvB1W', 'Karyawan', 1);
 
 -- ----------------------------
 -- Tabel: hibrida_hasil & hibrida_uji_vikor  (metode pembanding / INOVASI: Analisis Hibrida)
@@ -334,6 +334,8 @@ CREATE TABLE `topsis_bobot_entropi` (
   `bobot_gabungan`  DOUBLE NOT NULL DEFAULT 0,
   `alpha`           DOUBLE NOT NULL DEFAULT 0.5,
   `dihitung_pada`   DATETIME NULL,
+  `bobot_awal`      DOUBLE NULL,                         -- bobot resmi SEBELUM bobot gabungan diterapkan (untuk dipulihkan)
+  `diterapkan`      TINYINT(1) NOT NULL DEFAULT 0,       -- 1 = bobot gabungan sedang dipakai sebagai bobot resmi
   PRIMARY KEY (`id_kriteria`),
   CONSTRAINT `fk_bobotentropi_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -366,5 +368,23 @@ INSERT INTO `topsis_atribut_sensitif` (`id_alternatif`,`jenis_kelamin`,`masa_ker
 (8,'L',1.5,'Malam'),
 (9,'P',2.5,'Siang'),
 (10,'L',0.8,'Malam');
+
+-- ----------------------------
+-- Tabel: topsis_bobot_adil  (Fair-TOPSIS - mitigasi bias lewat bobot)
+-- Snapshot bobot "adil" hasil modul Fair-TOPSIS (fair-topsis.php). bobot_awal menyimpan
+-- bobot resmi SEBELUM diterapkan, sehingga bobot sebelumnya selalu bisa dipulihkan.
+-- ----------------------------
+DROP TABLE IF EXISTS `topsis_bobot_adil`;
+CREATE TABLE `topsis_bobot_adil` (
+  `id_kriteria`   INT(11) NOT NULL,
+  `bobot_awal`    DOUBLE NOT NULL,
+  `bobot_adil`    DOUBLE NOT NULL,
+  `metode`        VARCHAR(20) NOT NULL DEFAULT 'proxy',
+  `parameter`     TEXT NULL,
+  `diterapkan`    TINYINT(1) NOT NULL DEFAULT 0,
+  `dihitung_pada` DATETIME NULL,
+  PRIMARY KEY (`id_kriteria`),
+  CONSTRAINT `fk_bobotadil_kriteria` FOREIGN KEY (`id_kriteria`) REFERENCES `topsis_kriteria` (`id_kriteria`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 SET FOREIGN_KEY_CHECKS = 1;
