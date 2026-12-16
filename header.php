@@ -57,6 +57,16 @@ $ICO = array(
 );
 
 function h($s){ return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+// Potong teks maksimal $len karakter dengan aman untuk UTF-8 dan tanpa ekstensi mbstring;
+// elipsis hanya ditambahkan bila teks memang terpotong. (substr() biasa bisa memotong di
+// tengah karakter multibyte -> h() lalu mengembalikan string kosong.)
+function spk_potong($s, $len = 130){
+	$s = trim((string)$s);
+	if(preg_match('/^.{0,'.(int)$len.'}/us', $s, $m) && strlen($m[0]) < strlen($s)){
+		return rtrim($m[0]).'…';
+	}
+	return $s;
+}
 function spk_av($n){
 	$h = crc32($n) % 360;
 	preg_match('/./u', $n, $m);

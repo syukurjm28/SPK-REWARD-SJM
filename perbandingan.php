@@ -27,10 +27,11 @@ foreach($rows as $r){
 }
 
 spk_head('rank', 'Perbandingan Metode', 'TOPSIS (utama) dibandingkan dengan SAW (pembanding) dari data penilaian yang sama.',
-	spk_btn('execute-rangking.php', 'Hitung Ulang', 'play', 'btn-d').' '.spk_btn('perangkingan.php', 'Kembali', 'back'));
+	// "Hitung Ulang" & perangkingan.php hanya untuk Admin; untuk Pimpinan tombolnya hanya memantul ke Beranda.
+	($spk_admin ? spk_btn('execute-rangking.php', 'Hitung Ulang', 'play', 'btn-d').' ' : '').spk_btn($spk_admin ? 'perangkingan.php' : $spk_home, 'Kembali', 'back'));
 
 if(count($rows) == 0 || $rho === null){
-	?><div class="panel empty">Belum ada hasil untuk dibandingkan. Jalankan <b>Eksekusi Perangkingan</b> terlebih dahulu di menu Perangkingan.</div><?php
+	?><div class="panel empty">Belum ada hasil untuk dibandingkan. <?php echo $spk_admin ? 'Jalankan <b>Eksekusi Perangkingan</b> terlebih dahulu di menu Perangkingan.' : 'Hubungi Admin untuk menjalankan Eksekusi Perangkingan terlebih dahulu.' ?></div><?php
 } else {
 	$label = $rho >= 0.9 ? 'Sangat konsisten' : ($rho >= 0.7 ? 'Konsisten' : ($rho >= 0.4 ? 'Cukup konsisten' : 'Kurang konsisten'));
 	$kelasBadge = $rho >= 0.7 ? 'b-top' : ($rho >= 0.4 ? 'b-mid' : 'b-low');

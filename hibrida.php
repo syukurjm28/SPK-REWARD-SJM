@@ -31,7 +31,7 @@ spk_head('lab', 'Analisis Hibrida', 'Bobot pakar + Entropi, empat metode, satu k
 </div>
 <?php
 if(count($ids) < 3){
-	?><div class="panel empty">Butuh minimal 3 karyawan dengan nilai lengkap. Lengkapi dulu di menu Perangkingan.</div><?php
+	?><div class="panel empty">Butuh minimal 3 karyawan dengan nilai lengkap. <?php echo $spk_admin ? 'Lengkapi dulu di menu Perangkingan.' : 'Hubungi Admin untuk melengkapinya.' ?></div><?php
 } else {
 	$ws = hy_norm($w0); $we = hy_entropy($X, $ids, $kids); $wh = array();
 	foreach($kids as $k){ $wh[$k] = $al * $ws[$k] + (1 - $al) * $we[$k]; }

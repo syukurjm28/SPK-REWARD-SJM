@@ -1,9 +1,11 @@
 # Catatan Perubahan - SPK Reward Bonus (TOPSIS)
 
-Dokumen ini merangkum dua permintaan yang dikerjakan terhadap proyek SPK Reward Bonus:
+Dokumen ini merangkum seluruh perubahan terhadap proyek SPK Reward Bonus:
 
 1. Database dibangun ulang dari nol dengan nama tabel disesuaikan metode yang dipakai.
-2. Penambahan metode/Generative AI untuk melahirkan inovasi.
+2. Penambahan metode pembanding, Generative AI, dan beberapa inovasi analisis.
+3. Audit menyeluruh terhadap kode di GitHub (bagian 11 dan 13), termasuk perbaikan bug dan
+   ketidakkonsistenan yang ditemukan.
 
 ## 1. Apa yang salah di proyek lama?
 
@@ -13,9 +15,9 @@ Sebelum diubah, proyek ini punya beberapa masalah:
   metode SAW), padahal perhitungan yang benar-benar berjalan di `topsis.php`,
   `execute-rangking.php`, dan judul di `login.php`/`header.php` semuanya **TOPSIS**.
 - **Bug nyata**: `login.php` dan `operator.php` membutuhkan kolom `hak_akses` pada
-  tabel admin, tapi kolom itu **tidak ada** di `db/legacy/old-saw-schema-1.sql` /
-  `old-saw-schema-2.sql`. Kalau database lama diimpor apa adanya, login tidak akan
-  pernah berhasil.
+  tabel admin, tapi kolom itu **tidak ada** di dump skema lama (`old-saw-schema-1.sql` /
+  `old-saw-schema-2.sql`, arsipnya sudah dihapus dari repo - lihat 11c). Kalau database
+  lama diimpor apa adanya, login tidak akan pernah berhasil.
 - `config.php` salah ketik nama database: `spk-rewad` (seharusnya `spk-reward`).
 - Kolom hasil perhitungan (`nilai_utility`, `hasil_alternatif`, `ket_alternatif`)
   nyempil di tabel master `saw_alternatif`, bercampur antara data input karyawan
@@ -23,20 +25,23 @@ Sebelum diubah, proyek ini punya beberapa masalah:
 
 ## 2. Database baru: `db/spk-reward.sql`
 
-Jalankan **hanya file ini** di phpMyAdmin/MySQL (bukan file di `db/legacy/`).
+Jalankan **hanya file ini** di phpMyAdmin/MySQL.
 File ini sudah membuat database `spk-reward` dari nol, lengkap dengan data contoh
 yang langsung bisa dipakai untuk mencoba sistem.
 
 | Tabel | Isi | Alasan penamaan |
 |---|---|---|
-| `topsis_admin` | Akun pengguna (Admin/Pimpinan), **sudah ada kolom `hak_akses`** (bug lama diperbaiki) | Master data, dipakai metode utama TOPSIS |
+| `topsis_admin` | Akun pengguna (Admin/Pimpinan/Karyawan): kolom `hak_akses` (bug lama diperbaiki) dan `id_alternatif` (menghubungkan akun Karyawan ke satu karyawan) | Master data, dipakai metode utama TOPSIS |
 | `topsis_kriteria` | Kriteria penilaian + bobot | sda |
-| `topsis_sub_kriteria` | Skala penilaian 1-5 tiap kriteria | sda |
+| `topsis_sub_kriteria` | Skala penilaian 1-5 tiap kriteria, beserta kolom `indikator` (rubrik, lihat bagian 6) | sda |
 | `topsis_alternatif` | Master karyawan (hanya nama, tanpa kolom hasil apapun) | sda |
 | `topsis_penilaian` | Nilai mentah tiap karyawan per kriteria (data input bersama, dipakai semua metode) | sda |
 | `topsis_hasil` | Hasil akhir TOPSIS: D+, D-, nilai preferensi V, peringkat, keterangan | **Metode utama** |
 | `saw_hasil` | Hasil akhir metode pembanding **SAW** (nilai utility, peringkat, keterangan) | **Metode pembanding** (inovasi) |
 | `ai_insight` | Narasi analisis hasil yang dibuat oleh **Generative AI** (atau template cadangan) | Inovasi Gen AI |
+| `topsis_bobot_entropi` | Snapshot bobot subjektif, bobot Entropy, dan bobot gabungan (bagian 5) | Inovasi pembobotan objektif |
+| `topsis_atribut_sensitif` | Jenis kelamin/masa kerja/shift, hanya untuk Audit Keadilan (bagian 8) | Inovasi audit keadilan |
+| `hibrida_hasil`, `hibrida_uji_vikor` | Konsensus 4 metode (TOPSIS, SAW, WP, VIKOR) dan uji kondisi VIKOR (bagian 11a) | Analisis Hibrida |
 
 Akun contoh setelah impor:
 
@@ -44,6 +49,7 @@ Akun contoh setelah impor:
 |---|---|---|
 | `admin` | `admin123` | Admin |
 | `pimpinan` | `pimpinan123` | Pimpinan |
+| `andi` | `karyawan123` | Karyawan (terhubung ke karyawan "Andi Prasetyo") |
 
 **Segera ganti password ini lewat menu "Ubah Password" setelah login pertama kali.**
 
@@ -83,8 +89,15 @@ Cara mengaktifkan AI sungguhan (opsional):
 # di server (jangan tulis API key langsung di config.php)
 export ANTHROPIC_API_KEY="sk-ant-..."
 export AI_PROVIDER="anthropic"          # atau "openai"
-export AI_MODEL="claude-sonnet-4-6"     # atau model OpenAI, mis. "gpt-4o-mini"
+export AI_MODEL="claude-sonnet-5-5"     # atau model OpenAI, mis. "gpt-4o-mini"
 ```
+
+Di XAMPP/Windows yang sulit mengatur environment variable, buat file `config.local.php`
+di folder proyek (sudah masuk `.gitignore`, jadi tidak ikut ke GitHub) berisi
+`define('AI_API_KEY', '...');` dan, bila perlu, `define('AI_PROVIDER', ...)` /
+`define('AI_MODEL', ...)`. Nilai di file ini menang atas environment variable.
+`AI_BATAS_PERSONAL_HARIAN` di `config.php` membatasi berapa kali satu karyawan boleh membuat
+"Penjelasan Saya" per 24 jam (default 5; 0 = tanpa batas).
 
 Halaman baru **`analisis-ai.php`** (menu sidebar "Analisis AI"):
 - Tombol **"Buat Analisis Baru"** (khusus Admin) untuk memicu pembuatan narasi.
@@ -165,7 +178,7 @@ Tiga tempat baru yang menampilkan indikator ini:
 | File | Perubahan |
 |---|---|
 | `db/spk-reward.sql` | **Baru** - skema database dari nol (termasuk tabel `topsis_bobot_entropi`) |
-| `db/legacy/*` | Dump lama dipindah ke sini sebagai arsip, jangan diimpor |
+| `db/legacy/*` | Dump lama sempat diarsipkan di sini, lalu dihapus dari repo (lihat 11c) |
 | `config.php` | Perbaikan typo nama DB, mode error PDO, konfigurasi AI |
 | `topsis.php` | Query disesuaikan tabel baru; di-refactor jadi fungsi murni `hitungTopsisData()` + `ambilMatriksPenilaian()` + `spearmanRho()` yang dipakai ulang oleh fitur lain |
 | `saw.php` | **Baru** - metode pembanding SAW |
@@ -191,34 +204,12 @@ Tiga tempat baru yang menampilkan indikator ini:
 | `execute-rangking.php` | Kini menghitung TOPSIS **dan** SAW sekaligus |
 | `laporan.php` | Menyertakan narasi AI di laporan gabungan; ditambah kategori `hibrida` |
 | `hibrida.php`, `hibrida_lib.php` | **Bagian proyek asli, diperbaiki** - nama tabel disesuaikan skema baru, tabel hasil di-upgrade InnoDB/utf8mb4/FK, dihubungkan ke menu & laporan |
+| `.gitignore` | **Baru** - mengabaikan `config.local.php` (tempat API key AI) |
 | `css/modern.css` | Ditambah kelas untuk tampilan Analisis Hibrida (`.flow`, `.hy-ctl`, `.kp`, `.k`, dll) |
 | `header.php` | Menu sidebar baru: "Perbandingan Metode", "Analisis Sensitivitas", "Pembobotan Kriteria", "Analisis AI"; perbaikan `spk_av()` agar tidak bergantung ekstensi `mbstring` |
 | `index.php`, `alternatif.php`, `kriteria.php`, `subkriteria.php`, `perangkingan.php`, `operator.php`, `login.php`, `ubahpassword.php` | Disesuaikan ke nama tabel/kolom baru; pola `insert ... values('',?)` diganti `insert (kolom) values(?)` agar kompatibel dengan MySQL/MariaDB strict mode |
 
-## 8. Inovasi #5 - Simulasi What-If
-
-Halaman baru **`simulasi.php`** (menu "Simulasi What-If") memungkinkan coba-coba
-"bagaimana jika" tanpa menyentuh data resmi sama sekali:
-- Pilih karyawan yang sudah ada (skornya otomatis diisi dari data asli sebagai
-  titik awal), atau buat karyawan hipotetis baru dari nol.
-- Ubah skor per kriteria lewat pilihan yang sama seperti form penilaian asli
-  (lengkap dengan panduan indikator yang bisa dibuka).
-- Klik "Simulasikan" -> langsung terlihat peringkat & kategori hasilnya di
-  antara SEMUA karyawan lain (data mereka tetap pakai nilai asli), plus
-  perbandingan "peringkat resmi sekarang -> peringkat hasil simulasi".
-
-Secara teknis fitur ini 100% memakai fungsi murni `hitungTopsisData()` dari
-`topsis.php` (hasil refactor sebelumnya) dengan matriks yang disisipi nilai
-simulasi di memori - **tidak pernah ada query INSERT/UPDATE** ke tabel manapun,
-sudah diverifikasi lewat pengujian (data resmi tetap sama persis sebelum &
-sesudah simulasi dijalankan berkali-kali).
-
-Nilai tambah: mengubah SPK dari sekadar "alat keputusan Admin" menjadi juga
-**alat motivasi/pengembangan diri** - misalnya dipakai saat evaluasi kinerja
-untuk menunjukkan ke karyawan "kalau kehadiran Anda naik ke kategori Baik,
-peringkat Anda akan naik sekian posisi."
-
-## 9. Inovasi #4 - Audit Keadilan (Fairness Check)
+## 8. Inovasi #4 - Audit Keadilan (Fairness Check)
 
 Menjawab kelemahan metodologis yang jarang dibahas di SPK pada umumnya: hasil
 keputusan bisa saja "matematis benar" tapi ternyata berkorelasi dengan atribut
@@ -254,7 +245,30 @@ saat pertama kali dicoba, fitur ini **langsung menunjukkan temuan nyata** (ada
 kelompok yang ditandai berpotensi bias) - bagus untuk demo, bukan cuma "semua
 aman" yang kurang meyakinkan.
 
-## 10. Inovasi #2 - Transparansi Personal + AI Coaching
+## 9. Inovasi #5 - Simulasi What-If
+
+Halaman baru **`simulasi.php`** (menu "Simulasi What-If") memungkinkan coba-coba
+"bagaimana jika" tanpa menyentuh data resmi sama sekali:
+- Pilih karyawan yang sudah ada (skornya otomatis diisi dari data asli sebagai
+  titik awal), atau buat karyawan hipotetis baru dari nol.
+- Ubah skor per kriteria lewat pilihan yang sama seperti form penilaian asli
+  (lengkap dengan panduan indikator yang bisa dibuka).
+- Klik "Simulasikan" -> langsung terlihat peringkat & kategori hasilnya di
+  antara SEMUA karyawan lain (data mereka tetap pakai nilai asli), plus
+  perbandingan "peringkat resmi sekarang -> peringkat hasil simulasi".
+
+Secara teknis fitur ini 100% memakai fungsi murni `hitungTopsisData()` dari
+`topsis.php` (hasil refactor sebelumnya) dengan matriks yang disisipi nilai
+simulasi di memori - **tidak pernah ada query INSERT/UPDATE** ke tabel manapun,
+sudah diverifikasi lewat pengujian (data resmi tetap sama persis sebelum &
+sesudah simulasi dijalankan berkali-kali).
+
+Nilai tambah: mengubah SPK dari sekadar "alat keputusan Admin" menjadi juga
+**alat motivasi/pengembangan diri** - misalnya dipakai saat evaluasi kinerja
+untuk menunjukkan ke karyawan "kalau kehadiran Anda naik ke kategori Baik,
+peringkat Anda akan naik sekian posisi."
+
+## 10. Inovasi #6 - Transparansi Personal + AI Coaching
 
 Fitur paling kompleks dari semua inovasi: **peran login baru "Karyawan"** yang
 HANYA bisa melihat hasil penilaiannya sendiri, plus penjelasan personal dari AI
@@ -270,9 +284,10 @@ terhubung ke karyawan "Andi Prasetyo".
 
 **Keamanan - diuji paling ketat dari semua fitur** karena menyangkut data personal:
 - `header.php` punya **whitelist** (bukan blacklist) khusus akun Karyawan: HANYA
-  `profil-saya.php` dan `ubahpassword.php` yang boleh dibuka; URL lain apapun
-  diarahkan paksa ke `profil-saya.php` di level server (bukan hanya disembunyikan
-  dari menu).
+  `profil-saya.php` dan `ubahpassword.php` yang boleh dibuka lewat `header.php`; URL
+  lain apapun diarahkan paksa ke `profil-saya.php` di level server (bukan hanya
+  disembunyikan dari menu). `panduan.php` dan `logout.php` tidak memakai `header.php`
+  dan memang sengaja tetap terbuka.
 - `laporan.php` dan semua halaman lain yang menampilkan data SELURUH karyawan
   (sebelumnya bisa diakses semua yang login) sekarang eksplisit menolak akun
   Karyawan - ditemukan lewat pengujian bahwa halaman yang tidak memakai
@@ -282,7 +297,7 @@ terhubung ke karyawan "Andi Prasetyo".
 - `profil-saya.php` sendiri punya pengecekan berlapis (defense-in-depth): kalau
   diakses akun yang bukan Karyawan atau belum terhubung ke karyawan manapun,
   menampilkan pesan yang jelas lalu berhenti, tidak pernah membocorkan data.
-- Sudah diuji: akun Karyawan dicoba membuka LinkedIn semua 14 halaman admin/analisis
+- Sudah diuji: akun Karyawan dicoba membuka semua 14 halaman admin/analisis
   lain satu per satu, dan semuanya berhasil diblokir.
 
 **`profil-saya.php`** (halaman utama, menu "Hasil Saya" untuk akun Karyawan)
@@ -354,7 +369,8 @@ pernah didefinisikan, sehingga tampilannya akan berantakan/tanpa gaya.
 Versi di GitHub tidak lagi memiliki `define('AI_PROVIDER', ...)` dkk - kemungkinan
 tertimpa versi lama saat salin-tempel manual di suatu titik. Tanpa ini, `ai.php`
 akan **fatal error** (constant tidak terdefinisi) begitu fitur AI dipanggil.
-Sudah dikembalikan lengkap di `config.php` pada paket ini.
+Catatan susulan: pemulihan yang disebut di sini ternyata belum ikut ter-push (commit
+`ab65c5b` masih tanpa blok itu); akhirnya benar-benar dipulihkan pada audit di bagian 13.
 
 ### c. File yang dihapus (sudah terkonfirmasi tidak dipakai di manapun)
 
@@ -433,3 +449,67 @@ Yang masih perlu Anda cek sendiri di lingkungan produksi:
 - Tampilan (CSS/responsif) belum diuji visual lewat browser sungguhan dalam
   proses ini (pengujian dilakukan lewat command-line), jadi tetap cek tampilan
   di browser Anda.
+
+## 13. Audit lanjutan (Desember 2026): temuan & perbaikan
+
+Audit kedua terhadap commit `ab65c5b` di GitHub. Seluruh 31 file PHP dibaca, lalu perilaku kode lama
+(`HEAD`) dibandingkan dengan kode baru memakai data contoh dari `db/spk-reward.sql`.
+
+### a. Bug yang diperbaiki
+
+| # | Masalah | Perbaikan |
+|---|---|---|
+| 1 | `config.php` di GitHub **tidak punya** konstanta `AI_PROVIDER`/`AI_API_KEY`/`AI_MODEL`/`AI_ENDPOINT` (bagian 11b mengaku sudah dipulihkan, ternyata belum ter-push). Akibatnya **Analisis AI dan Hasil Saya fatal error** di PHP 8. | Konstanta didefinisikan lagi; membaca environment variable atau `config.local.php`. |
+| 2 | Komentar `config.php` menyebut fungsi `narasiTemplate()`, padahal namanya `ai_narasiTemplate()`. | Nama diperbaiki. |
+| 3 | `profil-saya.php`: bila skor Karyawan lengkap tetapi Admin belum menjalankan perangkingan, halaman menampilkan "peringkat #0 dari 0 karyawan" dan narasi AI ikut menulis "#0". | Ada penanda `diproses`; halaman menampilkan pemberitahuan, narasi menjelaskan perangkingan belum diproses, tombol AI dinonaktifkan. |
+| 4 | "Top X%" salah: juara tampil "Top 1%", peringkat terakhir dari 10 tampil "Top 90%". | Rumus menjadi `ceil(peringkat / jumlah x 100)`: juara dari 10 = Top 10%, terakhir = Top 100%. |
+| 5 | `spearmanRho()` memakai rumus yang hanya valid bila kedua peringkat adalah permutasi 1..n pada himpunan yang sama. Bila TOPSIS dan SAW dihitung pada waktu berbeda, hasilnya bisa di luar -1..1 (kasus uji: -2,25). | Peringkat disusun ulang 1..n di dalam himpunan irisan. Pada data normal hasilnya identik dengan rumus lama. |
+| 6 | `entropy.php`: dengan hanya 1 karyawan lengkap, hasil degeneratif tetap **disimpan**, sehingga "Terapkan Bobot Gabungan" bisa menimpa bobot resmi dengan angka tak bermakna. | Tidak disimpan bila data < 2 karyawan. |
+| 7 | `terapkanBobotGabungan()`: bila ada kriteria baru setelah Entropy dihitung, bobot yang diterapkan tidak lagi berjumlah 100%. | Ditolak dengan pesan jelas, dan dijalankan dalam transaksi. |
+| 8 | `entropy.php`: galat pembulatan bisa menghasilkan bobot sedikit negatif untuk kolom yang seragam. | `max(0, ...)`. |
+| 9 | `ai.php`: hanya menangkap `Exception`. Bila ekstensi `curl` mati, `curl_init()` melempar `Error` sehingga halaman tetap crash, padahal komentarnya berjanji "tidak pernah membuat halaman gagal". | Menangkap `Throwable`; fallback ke template teruji dengan curl dimatikan. |
+| 10 | `analisis-ai.php` memakai `mb_substr()` (README sendiri menyebut mbstring tidak selalu aktif). `subkriteria.php` memakai `substr()` yang bisa memotong karakter UTF-8 di tengah, lalu `h()` mengembalikan string kosong. | Fungsi baru `spk_potong()` di `header.php`, aman UTF-8 dan tanpa mbstring. |
+| 11 | `simulasi.php`: mengganti karyawan lewat dropdown membawa skor karyawan sebelumnya ke form sebagai "titik awal". | Skor kiriman form hanya dipakai saat tombol "Simulasikan" ditekan. |
+| 12 | `hy_simpan()`: transaksi tanpa rollback; kegagalan di tengah meninggalkan transaksi menggantung setelah data konsensus lama terhapus. | `try/catch` dengan rollback. |
+| 13 | `saw.php` menyalin logika pemuatan matriks dari `topsis.php`, padahal README menyebut keduanya selalu memakai data yang sama. | `saw.php` memakai `ambilMatriksPenilaian()` yang sama. 300 skenario acak: hasil TOPSIS dan SAW identik dengan kode lama. |
+| 14 | `laporan.php` menghitung TOPSIS saja, sehingga tabel SAW di Perbandingan Metode bisa lebih tua daripada TOPSIS. | SAW ikut dihitung saat laporan dibuka (sama seperti `execute-rangking.php` dan `analisis-ai.php`). |
+
+### b. Ketidakkonsistenan yang dirapikan
+
+- **Tombol yang memantul untuk Pimpinan:** `perbandingan.php`, `audit-keadilan.php`, dan `pembobotan.php`
+  menampilkan tombol ke halaman khusus Admin (`execute-rangking.php`, `perangkingan.php`, `alternatif.php`,
+  `kriteria.php`) yang hanya mengembalikan Pimpinan ke Beranda. Tombol itu kini hanya tampil untuk Admin,
+  dan teks "keadaan kosong" di `perbandingan.php`, `audit-keadilan.php`, dan `hibrida.php` menyesuaikan peran.
+- **Penomoran bagian** README: "Inovasi #2" dipakai dua kali, bagian 8-10 tidak berurutan. Sekarang urut,
+  dan inovasi personal menjadi #6. Komentar di `db/spk-reward.sql` disesuaikan.
+- **README vs kenyataan:** tabel database kini mencantumkan semua tabel (termasuk `topsis_bobot_entropi`,
+  `topsis_atribut_sensitif`, `hibrida_*`); akun contoh `andi` ditambahkan; rujukan ke `db/legacy/` yang sudah
+  dihapus diperbaiki; salah ketik "membuka LinkedIn" dibuang; contoh model AI diperbarui.
+- **`usn and pw.txt`** menulis password `andi` = `andi123`, padahal hash di SQL adalah `karyawan123`.
+  Sekarang cocok dengan SQL.
+- **`login.php`:** `session_regenerate_id(true)` setelah login berhasil (mencegah session fixation).
+- **Pembatas pemakaian AI:** satu akun Karyawan sebelumnya bisa menekan "Buat Penjelasan Saya" tanpa batas,
+  menghabiskan kuota API dan membengkakkan tabel `ai_insight`. Sekarang dibatasi `AI_BATAS_PERSONAL_HARIAN`
+  (default 5 per 24 jam).
+
+### c. Hal yang SENGAJA tidak diubah (keputusan Anda)
+
+- **Password disimpan sebagai MD5 tanpa salt.** Mengganti ke `password_hash()` butuh migrasi akun yang sudah
+  ada, jadi tidak dilakukan diam-diam. Sangat disarankan sebelum dipakai di produksi.
+- **Aksi hapus lewat tautan GET** (`kriteria.php?page=hapus&id=...`, dan sejenisnya) tanpa token CSRF, dan
+  tanpa pembatasan percobaan login. Pada jaringan internal risikonya kecil, tetapi layak dibenahi.
+- **Kategori SAW tidak sebanding dengan TOPSIS.** SAW membagi dengan nilai maksimum, sehingga utility
+  terendah pada data contoh 0,43 dan kategori "Tidak Layak" (< 0,25) praktis tidak pernah muncul. Karena itu
+  yang dibandingkan di `perbandingan.php` sebaiknya **peringkat** (Spearman), bukan label kategori.
+- **Menghapus karyawan/kriteria** ikut menghapus nilai terkait (`ON DELETE CASCADE`) tanpa peringatan tambahan.
+- `fpdf181/` (tidak dipakai) dan `js/Chart.min.js` v2.3.0-rc.1 (versi lama) dibiarkan.
+
+### d. Cara pengujian & batasannya
+
+Fungsi inti (`hitungTopsis`, `hitungSAW`, `spearmanRho`, Entropy, AI personal, `hy_simpan`) diuji dengan basis
+data tiruan berisi data contoh dari `db/spk-reward.sql`, membandingkan kode lama dan baru; halaman diuji
+untuk peran Admin, Pimpinan, dan Karyawan. **Belum diuji di MySQL/MariaDB sungguhan** (tidak tersedia di
+lingkungan audit), jadi satu hal perlu dicek langsung: query jatah harian di `ai_sisaJatahPersonal()`
+(`dibuat_pada >= (now() - interval 1 day)`). Lakukan impor `db/spk-reward.sql`, login sebagai `andi`, klik
+"Buat Penjelasan Saya" beberapa kali, dan pastikan pembatasnya bekerja.
+

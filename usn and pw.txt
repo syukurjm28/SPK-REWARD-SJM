@@ -1,5 +1,5 @@
-Username : andi -  Pw : andi123
+Akun contoh bawaan db/spk-reward.sql (hanya untuk uji coba - segera ganti password setelah login pertama).
 
-Username : admin -  Pw : admin123
-
-Username : pimpinan -  Pw : pimpinan123
+Username : admin     -  Pw : admin123      (hak akses: Admin)
+Username : pimpinan  -  Pw : pimpinan123   (hak akses: Pimpinan)
+Username : andi      -  Pw : karyawan123   (hak akses: Karyawan)

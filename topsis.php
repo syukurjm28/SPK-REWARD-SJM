@@ -17,14 +17,30 @@ function badgeKet($ket){
 	return '<span class="badge '.classKet($ket).'">'.htmlspecialchars($txt).'</span>';
 }
 
+// Susun ulang peringkat sembarang menjadi 1..n khusus di dalam himpunan $ids. Rumus Spearman di
+// bawah hanya valid bila kedua peringkat adalah permutasi 1..n pada himpunan yang SAMA; kalau
+// tidak (mis. hasil TOPSIS lebih baru daripada SAW karena ada karyawan yang baru dilengkapi
+// nilainya), selisih peringkat mentah bisa membuat rho keluar dari rentang -1..1.
+function spk_rankUlang($rank, $ids){
+	usort($ids, function($a, $b) use ($rank){
+		if($rank[$a] == $rank[$b]){ return $a <=> $b; }
+		return $rank[$a] <=> $rank[$b];
+	});
+	$out = array();
+	foreach($ids as $i => $id){ $out[$id] = $i + 1; }
+	return $out;
+}
+
 // Korelasi peringkat Spearman antara dua pemeringkatan (dipakai perbandingan.php & sensitivitas.php)
 // $rankA, $rankB: array [id_alternatif => peringkat]. Hanya id yang ada di keduanya yang dihitung.
 function spearmanRho($rankA, $rankB){
-	$ids = array_intersect(array_keys($rankA), array_keys($rankB));
+	$ids = array_values(array_intersect(array_keys($rankA), array_keys($rankB)));
 	$n = count($ids);
 	if($n < 2){ return null; }
+	$ra = spk_rankUlang($rankA, $ids);
+	$rb = spk_rankUlang($rankB, $ids);
 	$sumD2 = 0;
-	foreach($ids as $id){ $d = $rankA[$id] - $rankB[$id]; $sumD2 += $d * $d; }
+	foreach($ids as $id){ $d = $ra[$id] - $rb[$id]; $sumD2 += $d * $d; }
 	return 1 - ((6 * $sumD2) / ($n * ($n * $n - 1)));
 }
 

@@ -4,13 +4,6 @@ $page = isset($_GET['page']) ? $_GET['page'] : "";
 
 function spk_heat($v){ return 'h'.min(5, max(1, (int)round((float)$v))); }
 
-// Potong teks indikator untuk pratinjau di daftar, tanpa bergantung ekstensi mbstring.
-function spk_ringkas($s, $len = 130){
-	$s = trim((string)$s);
-	if($s === ''){ return ''; }
-	return (strlen($s) > $len) ? substr($s, 0, $len - 1) . '…' : $s;
-}
-
 if($page == 'hapus'){
 	if(isset($_GET['id'])){
 		$stmt = $db->prepare("delete from topsis_sub_kriteria where id_sub_kriteria=?");
@@ -100,7 +93,7 @@ if($page == 'hapus'){
 					<div class="t">
 						<?php echo h($s['nama_sub_kriteria']) ?>
 						<?php if(trim((string)$s['indikator']) != ''){ ?>
-						<small class="muted" style="display:block;font-weight:400;margin-top:2px;line-height:1.4"><?php echo h(spk_ringkas($s['indikator'])) ?></small>
+						<small class="muted" style="display:block;font-weight:400;margin-top:2px;line-height:1.4"><?php echo h(spk_potong($s['indikator'])) ?></small>
 						<?php } else { ?>
 						<small class="muted" style="display:block;font-weight:400;margin-top:2px;font-style:italic">Belum ada indikator.</small>
 						<?php } ?>

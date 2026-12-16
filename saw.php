@@ -3,6 +3,7 @@
 // Dipakai di perbandingan.php untuk menguji apakah hasil TOPSIS konsisten
 // dengan metode lain yang dihitung dari data mentah yang SAMA
 // (tabel topsis_penilaian - satu sumber data untuk semua metode).
+include_once "topsis.php"; // ambilMatriksPenilaian(): pemuat matriks keputusan yang dipakai bersama
 
 function keteranganSAW($v){
 	// Skala sama dengan TOPSIS karena nilai V keduanya berada di rentang 0..1
@@ -16,24 +17,14 @@ function hitungSAW($db){
 	$kriteria = $db->query("select * from topsis_kriteria order by id_kriteria")->fetchAll(PDO::FETCH_ASSOC);
 	$altRows  = $db->query("select * from topsis_alternatif order by id_alternatif")->fetchAll(PDO::FETCH_ASSOC);
 
-	$X = array();
-	$nilaiRows = $db->query("select * from topsis_penilaian")->fetchAll(PDO::FETCH_ASSOC);
-	foreach($nilaiRows as $n){
-		$X[$n['id_alternatif']][$n['id_kriteria']] = (float)$n['nilai_penilaian'];
-	}
+	// Matriks keputusan + pemisahan karyawan lengkap/belum lengkap memakai fungsi yang SAMA
+	// dengan hitungTopsis() dan sensitivitas.php, supaya SAW & TOPSIS tidak pernah beda data.
+	$m = ambilMatriksPenilaian($db, $kriteria, $altRows);
+	$X = $m['X']; $alt = $m['alt']; $belum = $m['belum'];
 
 	$totalBobot = 0;
 	foreach($kriteria as $k){ $totalBobot += (float)$k['bobot_kriteria']; }
 	if($totalBobot <= 0){ $totalBobot = 1; }
-
-	$alt = array(); $belum = array();
-	foreach($altRows as $a){
-		$lengkap = count($kriteria) > 0;
-		foreach($kriteria as $k){
-			if(!isset($X[$a['id_alternatif']][$k['id_kriteria']])){ $lengkap = false; break; }
-		}
-		if($lengkap){ $alt[] = $a; } else { $belum[] = $a; }
-	}
 
 	// Nilai maksimum tiap kriteria (semua kriteria di sistem ini bersifat benefit:
 	// makin tinggi nilainya makin baik, sesuai desain topsis_sub_kriteria)

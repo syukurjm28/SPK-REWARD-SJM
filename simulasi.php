@@ -15,7 +15,10 @@ $sudahSubmit = ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simulasika
 // Nilai yang ditampilkan di pills: hasil input terakhir kalau sudah submit,
 // atau nilai ASLI karyawan terpilih sebagai titik awal (supaya gampang "coba ubah sedikit").
 $nilaiSim = array();
-if($_SERVER['REQUEST_METHOD'] == 'POST'){
+// Skor yang dikirim form dipakai HANYA saat tombol "Simulasikan" ditekan. Pada ganti pilihan
+// karyawan/mode (submit otomatis lewat onchange), skor lama jangan ikut terbawa - kalau terbawa,
+// skor "titik awal" malah milik karyawan sebelumnya, bukan karyawan yang baru dipilih.
+if($sudahSubmit){
 	$pilih = isset($_POST['altkri']) && is_array($_POST['altkri']) ? $_POST['altkri'] : array();
 	foreach($kriteria as $k){ if(isset($pilih[$k['id_kriteria']]) && $pilih[$k['id_kriteria']] !== ''){ $nilaiSim[$k['id_kriteria']] = (float)$pilih[$k['id_kriteria']]; } }
 }

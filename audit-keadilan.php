@@ -18,7 +18,7 @@ function spk_biasBadge($ratio, $bias){
 }
 
 spk_head('ai', 'Audit Keadilan', 'Menguji apakah hasil keputusan TOPSIS berkorelasi mencurigakan dengan atribut yang bukan kriteria resmi.',
-	spk_btn('alternatif.php', 'Kelola Atribut Karyawan', 'user').' '.spk_btn('perbandingan.php', 'Kembali', 'back'));
+	($spk_admin ? spk_btn('alternatif.php', 'Kelola Atribut Karyawan', 'user').' ' : '').spk_btn('perbandingan.php', 'Kembali', 'back'));
 
 ?>
 <div class="alert al-y" style="line-height:1.7">
@@ -31,8 +31,9 @@ spk_head('ai', 'Audit Keadilan', 'Menguji apakah hasil keputusan TOPSIS berkorel
 
 <?php if($jmlAtribut == 0){ ?>
 <div class="panel empty">
-	Belum ada data atribut (jenis kelamin/masa kerja/shift) yang diisi. Isi dulu lewat menu
-	<a href="alternatif.php">Karyawan</a> (bagian "Atribut untuk Audit Keadilan", bersifat opsional).
+	Belum ada data atribut (jenis kelamin/masa kerja/shift) yang diisi.
+	<?php if($spk_admin){ ?>Isi dulu lewat menu <a href="alternatif.php">Karyawan</a> (bagian "Atribut untuk Audit Keadilan", bersifat opsional).
+	<?php } else { ?>Hubungi Admin untuk mengisinya lewat menu Karyawan (bersifat opsional).<?php } ?>
 </div>
 <?php } else { ?>
 

@@ -19,6 +19,7 @@ if($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['username']) && isset($
 	$row = $stmt->fetch(PDO::FETCH_ASSOC);
 
 	if($row){
+		session_regenerate_id(true); // cegah session fixation: ID sesi baru setiap login berhasil
 		$_SESSION['id'] = $row['id_admin'];
 		$_SESSION['nama'] = $row['nama_admin'];
 		$_SESSION['username'] = $row['username'];

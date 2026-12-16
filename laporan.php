@@ -12,6 +12,7 @@ if($_SESSION['hak_akses'] == 'Karyawan'){
 	exit;
 }
 include_once "topsis.php";
+include_once "saw.php";
 include_once "ai.php";
 include_once "hibrida_lib.php";
 
@@ -38,6 +39,10 @@ if($valid){
 	// Laporan 'hibrida' dibaca dari lap_hibrida() (hibrida_lib.php), tidak perlu hitungTopsis().
 	if($kategori != 'hibrida'){
 		$t = hitungTopsis($db);
+		// hitungTopsis() menyimpan hasil terbaru ke topsis_hasil; SAW ikut disegarkan supaya
+		// Perbandingan Metode tidak membandingkan TOPSIS baru dengan SAW dari data yang lebih lama
+		// (execute-rangking.php & analisis-ai.php sudah menghitung keduanya sekaligus).
+		try { hitungSAW($db); } catch (Throwable $e) { /* laporan tetap harus bisa dicetak */ }
 		$kriteria = $t['kriteria'];
 		$insightAI = ($kategori == 'gabungan') ? ai_insightTerakhir($db) : null;
 	}

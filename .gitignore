@@ -1,0 +1,2 @@
+# Override lokal berisi API key AI - jangan pernah di-commit (lihat config.php)
+config.local.php

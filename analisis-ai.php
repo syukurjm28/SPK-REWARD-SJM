@@ -13,7 +13,7 @@ if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['buat'])){
 		$t = hitungTopsis($db);
 		if($t['data']){
 			$s = null;
-			try { $s = hitungSAW($db); } catch (Exception $e) { $s = null; }
+			try { $s = hitungSAW($db); } catch (Throwable $e) { $s = null; }
 			$hasilBaru = ai_buatInsight($db, $t, $s);
 		} else {
 			$err = 'Belum ada data penilaian yang lengkap untuk dianalisis.';
@@ -72,7 +72,7 @@ if($hasilBaru !== null){
 		<tr>
 			<td><?php echo date('d-m-Y H:i', strtotime($r['dibuat_pada'])) ?></td>
 			<td><span class="badge <?php echo $r['sumber'] === 'ai' ? 'b-top' : 'b-none' ?>"><?php echo $r['sumber'] === 'ai' ? 'AI' : 'Template' ?></span></td>
-			<td class="muted"><?php echo h(mb_substr($r['konten'], 0, 140)) ?>&hellip;</td>
+			<td class="muted"><?php echo h(spk_potong($r['konten'], 140)) ?></td>
 		</tr>
 		<?php } ?>
 		</tbody>

@@ -120,16 +120,23 @@ function hy_simpan($db, $p){
 	hy_pastikan_tabel($db);
 	$m = $p['m']; $u = $p['uji'];
 	$db->beginTransaction();
-	$db->exec("delete from hibrida_hasil");
-	$db->exec("delete from hibrida_uji_vikor");
-	$st = $db->prepare("insert into hibrida_hasil(id_alternatif,peringkat,rata_peringkat,r_topsis,r_saw,r_wp,r_vikor,stabilitas,alpha,dihitung,vik_s,vik_r,vik_q) values(?,?,?,?,?,?,?,?,?,now(),?,?,?)");
-	foreach($p['ids'] as $i){
-		$st->execute(array($i, $p['kon'][$i], $p['mean'][$i], $p['r']['t'][$i], $p['r']['s'][$i], $p['r']['w'][$i], $p['r']['v'][$i], $p['pc'][$i], $p['alpha'], $m['S'][$i], $m['R'][$i], $m['Q'][$i]));
+	try {
+		$db->exec("delete from hibrida_hasil");
+		$db->exec("delete from hibrida_uji_vikor");
+		$st = $db->prepare("insert into hibrida_hasil(id_alternatif,peringkat,rata_peringkat,r_topsis,r_saw,r_wp,r_vikor,stabilitas,alpha,dihitung,vik_s,vik_r,vik_q) values(?,?,?,?,?,?,?,?,?,now(),?,?,?)");
+		foreach($p['ids'] as $i){
+			$st->execute(array($i, $p['kon'][$i], $p['mean'][$i], $p['r']['t'][$i], $p['r']['s'][$i], $p['r']['w'][$i], $p['r']['v'][$i], $p['pc'][$i], $p['alpha'], $m['S'][$i], $m['R'][$i], $m['Q'][$i]));
+		}
+		$nm = array(); foreach($u['him'] as $i){ $nm[] = $p['nama'][$i]; }
+		$db->prepare("insert into hibrida_uji_vikor(id,alpha,v,n_sim,gangguan,dq,selisih,c1,c2,himpunan,bobot,dihitung) values(1,?,?,?,?,?,?,?,?,?,?,now())")
+			->execute(array($p['alpha'], 0.5, $p['N'], 40, $u['dq'], $u['sel'], $u['c1'] ? 1 : 0, $u['c2'] ? 1 : 0, implode('; ', $nm), json_encode($p['bobot'])));
+		$db->commit();
+	} catch (Throwable $e) {
+		// Tanpa rollback eksplisit, kegagalan di tengah jalan meninggalkan transaksi terbuka dan
+		// konsensus lama sudah terhapus (delete di atas) sementara yang baru belum tersimpan utuh.
+		if($db->inTransaction()){ $db->rollBack(); }
+		throw $e;
 	}
-	$nm = array(); foreach($u['him'] as $i){ $nm[] = $p['nama'][$i]; }
-	$db->prepare("insert into hibrida_uji_vikor(id,alpha,v,n_sim,gangguan,dq,selisih,c1,c2,himpunan,bobot,dihitung) values(1,?,?,?,?,?,?,?,?,?,?,now())")
-		->execute(array($p['alpha'], 0.5, $p['N'], 40, $u['dq'], $u['sel'], $u['c1'] ? 1 : 0, $u['c2'] ? 1 : 0, implode('; ', $nm), json_encode($p['bobot'])));
-	$db->commit();
 }
 function lap_hibrida($db){
 	hy_pastikan_tabel($db);

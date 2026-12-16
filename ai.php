@@ -180,7 +180,9 @@ function ai_buatInsight($db, $t, $s = null){
 			$prompt = ai_buatPrompt($ringkas, $t['belum']);
 			$konten = (AI_PROVIDER === 'openai') ? ai_panggilOpenAI($prompt) : ai_panggilAnthropic($prompt);
 			$sumber = 'ai';
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
+			// Throwable (bukan Exception): bila ekstensi curl PHP tidak aktif, curl_init() melempar
+			// Error, bukan Exception - tanpa ini janji "tidak pernah membuat halaman gagal" dilanggar.
 			$GLOBALS['ai_last_error'] = $e->getMessage();
 			$konten = '';
 		}
@@ -233,7 +235,7 @@ function ai_analisisPersonal($db, $idAlternatif){
 	$lengkap = count($kriteria) > 0;
 	foreach($kriteria as $k){ if(!isset($nilai[$k['id_kriteria']])){ $lengkap = false; } }
 	if(!$lengkap){
-		return array('lengkap' => false, 'hasil' => null, 'total_dinilai' => 0, 'prioritas' => array());
+		return array('lengkap' => false, 'diproses' => false, 'hasil' => null, 'total_dinilai' => 0, 'prioritas' => array());
 	}
 
 	$hasilStmt = $db->prepare("select * from topsis_hasil where id_alternatif=?");
@@ -268,8 +270,24 @@ function ai_analisisPersonal($db, $idAlternatif){
 		return ($a['gap'] < $b['gap']) ? 1 : -1;
 	});
 
-	return array('lengkap' => true, 'hasil' => ($hasil ?: array('peringkat'=>0,'nilai_preferensi'=>0,'keterangan'=>'Belum Dinilai')),
+	// 'diproses' = Admin sudah menjalankan Eksekusi Perangkingan untuk karyawan ini (peringkat > 0).
+	// Skor bisa sudah lengkap tetapi belum ada peringkat resmi; tanpa penanda ini halaman akan
+	// menampilkan "peringkat #0" dan "Top 1%" yang keliru.
+	$diproses = ($hasil && (int)$hasil['peringkat'] > 0);
+	return array('lengkap' => true, 'diproses' => $diproses,
+		'hasil' => ($hasil ?: array('peringkat'=>0,'nilai_preferensi'=>0,'keterangan'=>'Belum Dinilai')),
 		'total_dinilai' => $totalDinilai, 'prioritas' => $prioritas);
+}
+
+// Sisa jatah pembuatan penjelasan personal untuk SATU karyawan dalam 24 jam terakhir
+// (batas = AI_BATAS_PERSONAL_HARIAN di config.php; 0 = tanpa batas). Melindungi kuota API dari
+// klik berulang akun Karyawan, sekaligus mencegah tabel ai_insight membengkak.
+function ai_sisaJatahPersonal($db, $idAlternatif){
+	$batas = (int)AI_BATAS_PERSONAL_HARIAN;
+	if($batas <= 0){ return PHP_INT_MAX; }
+	$s = $db->prepare("select count(*) from ai_insight where id_alternatif=? and metode='topsis-personal' and dibuat_pada >= (now() - interval 1 day)");
+	$s->execute(array($idAlternatif));
+	return max(0, $batas - (int)$s->fetchColumn());
 }
 
 function ai_buatPromptPersonal($nama, $analisis){
@@ -295,6 +313,9 @@ function ai_buatPromptPersonal($nama, $analisis){
 function ai_narasiPersonalTemplate($nama, $analisis){
 	if(!$analisis['lengkap']){
 		return "Halo $nama, penilaian Anda untuk periode ini belum lengkap. Silakan hubungi Admin/HR untuk melengkapi data penilaian terlebih dahulu.";
+	}
+	if(empty($analisis['diproses'])){
+		return "Halo $nama, skor penilaian Anda sudah lengkap, tetapi peringkat resmi periode ini belum diproses. Silakan hubungi Admin/HR agar menjalankan perangkingan terlebih dahulu; setelah itu penjelasan personal Anda dapat dibuat.";
 	}
 	$h = $analisis['hasil'];
 	$top = $analisis['prioritas'][0];
@@ -324,12 +345,12 @@ function ai_buatInsightPersonal($db, $idAlternatif){
 	$analisis = ai_analisisPersonal($db, $idAlternatif);
 	$sumber = 'template'; $konten = '';
 
-	if($analisis['lengkap'] && AI_API_KEY !== ''){
+	if($analisis['lengkap'] && !empty($analisis['diproses']) && AI_API_KEY !== ''){
 		try {
 			$prompt = ai_buatPromptPersonal($nama, $analisis);
 			$konten = (AI_PROVIDER === 'openai') ? ai_panggilOpenAI($prompt) : ai_panggilAnthropic($prompt);
 			$sumber = 'ai';
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
 			$konten = '';
 		}
 	}

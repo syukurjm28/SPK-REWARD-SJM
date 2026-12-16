@@ -11,7 +11,7 @@
 -- ada) tidak gagal karena urutan penghapusan, tapi urutan CREATE TABLE-nya
 -- sendiri TIDAK mengandalkan trik itu lagi.
 --
--- Perubahan utama dari database lama (lihat db/legacy/old-saw-schema-1.sql):
+-- Perubahan utama dari database lama (skema lama berprefix saw_; arsip dumpnya sudah dihapus dari repo):
 -- 1. Semua tabel inti diganti nama dari prefix "saw_" (sisa metode lama)
 --    menjadi "topsis_" karena metode yang benar-benar dipakai sistem ini
 --    adalah TOPSIS (lihat topsis.php, execute-rangking.php, laporan.php).
@@ -27,7 +27,7 @@
 -- 4. INOVASI #1 - metode pembanding: tabel saw_hasil untuk metode SAW
 --    (Simple Additive Weighting) yang dihitung dari data mentah yang sama,
 --    supaya hasil TOPSIS bisa diuji konsistensinya lewat menu Perbandingan Metode.
--- 5. INOVASI #2a - Generative AI: tabel ai_insight menyimpan narasi analisis
+-- 5. INOVASI #2 - Generative AI: tabel ai_insight menyimpan narasi analisis
 --    hasil perangkingan yang dibuat otomatis oleh AI (atau template cadangan
 --    bila API key belum diisi), ditampilkan di menu Analisis AI & laporan cetak.
 -- 6. INOVASI #3 - Pembobotan hybrid Entropy: tabel topsis_bobot_entropi menyimpan
@@ -43,7 +43,7 @@
 --    dengan atribut yang seharusnya tidak relevan (lihat menu Audit Keadilan).
 --    Simulasi What-If (menu terpisah, tanpa tabel baru, murni di memori) tidak
 --    perlu tabel karena tidak pernah menyimpan hasil simulasinya ke database.
--- 8. INOVASI #2b - Transparansi personal + AI coaching: hak_akses di topsis_admin
+-- 8. INOVASI #6 - Transparansi personal + AI coaching: hak_akses di topsis_admin
 --    ditambah nilai 'Karyawan', dan kolom id_alternatif menghubungkan akun itu
 --    ke SATU baris di topsis_alternatif. Akun Karyawan hanya boleh membuka
 --    profil-saya.php (lihat header.php) yang menampilkan hasil penilaiannya
@@ -182,7 +182,8 @@ CREATE TABLE `topsis_admin` (
   CONSTRAINT `fk_admin_alternatif` FOREIGN KEY (`id_alternatif`) REFERENCES `topsis_alternatif` (`id_alternatif`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Akun contoh: admin123 / pimpinan123 / karyawan123 (silakan ganti password setelah login pertama)
+-- Akun contoh (password disimpan sebagai MD5): admin/admin123, pimpinan/pimpinan123, andi/karyawan123
+-- (silakan ganti password setelah login pertama)
 -- Akun 'andi' (Karyawan) terhubung ke karyawan id=1 (Andi Prasetyo) di atas.
 INSERT INTO `topsis_admin` (`id_admin`,`nama_admin`,`username`,`password`,`hak_akses`,`id_alternatif`) VALUES
 (1, 'Administrator Sistem', 'admin', '0192023a7bbd73250516f069df18b500', 'Admin', NULL),
